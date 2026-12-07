@@ -1,0 +1,48 @@
+import type { Staff } from "@/types/staff";
+
+export const PREVIEW_STAFF_LIST: Staff[] = [
+  {
+    id: "s1",
+    name: "Nisha Kulkarni",
+    role: "Gym Manager",
+    shift: "Morning",
+    phone: "+91 98450 11220",
+    email: "nisha.kulkarni@fitzone.com",
+    dob: "1991-06-18T00:00:00.000Z",
+    imageUrl: null,
+    idProofUrl: null,
+  },
+  {
+    id: "s2",
+    name: "Rahul Deshmukh",
+    role: "Front Desk Receptionist",
+    shift: "Evening",
+    phone: "+91 97650 33441",
+    email: "rahul.d@fitzone.com",
+    dob: "1997-01-09T00:00:00.000Z",
+    imageUrl: null,
+    idProofUrl: null,
+  },
+  {
+    id: "s3",
+    name: "Suresh Kumar",
+    role: "Maintenance & Cleaning",
+    shift: "Morning",
+    phone: "+91 98800 55662",
+    email: "suresh.k@fitzone.com",
+    dob: "1989-10-22T00:00:00.000Z",
+    imageUrl: null,
+    idProofUrl: null,
+  },
+  {
+    id: "s4",
+    name: "Pooja Iyer",
+    role: "Support Coordinator",
+    shift: "Night",
+    phone: "+91 99100 77883",
+    email: "pooja.iyer@fitzone.com",
+    dob: "1995-04-30T00:00:00.000Z",
+    imageUrl: null,
+    idProofUrl: null,
+  },
+];
