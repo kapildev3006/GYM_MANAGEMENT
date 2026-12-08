@@ -6,11 +6,11 @@ import {
   getGymOwnersList, sendBroadcast, getBroadcastHistory, getBroadcastStatus,
   getAdmins, createAdmin, revokeAdmin
 } from '../controllers/superadmin.controller';
-import { protect } from '../middlewares/auth.middleware';
+import { protect, requireSuperadmin } from '../middlewares/auth.middleware';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireSuperadmin);
 
 router.get('/dashboard', getDashboardStats);
 router.get('/gyms', getAllGyms);

@@ -22,6 +22,7 @@ import {
   markNotificationRead,
 } from "@/lib/api";
 import { buildPreviewNotifications } from "@/lib/preview-notifications";
+import { subscribeGymSocketEvent } from "@/lib/socket";
 import type { NotificationItem } from "@/types/dashboard";
 
 function getNotificationStyle(
@@ -94,20 +95,14 @@ export default function NotificationsPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setNotifications(buildPreviewNotifications());
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchNotificationsStrict();
       setNotifications(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load notifications";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setNotifications(buildPreviewNotifications());
       setIsPreviewMode(true);
     } finally {
@@ -124,8 +119,15 @@ export default function NotificationsPage() {
       await loadAll();
     };
     init();
+    const unsubscribe = subscribeGymSocketEvent((name) => {
+      if (!active) return;
+      if (name === "new_notification") {
+        void loadAll();
+      }
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [loadAll]);
 

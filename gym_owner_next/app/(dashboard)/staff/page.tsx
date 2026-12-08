@@ -50,19 +50,13 @@ export default function StaffPage() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setStaffList(PREVIEW_STAFF_LIST);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchStaff();
       setStaffList(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load staff";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setStaffList(PREVIEW_STAFF_LIST);
       setIsPreviewMode(true);
     } finally {

@@ -263,8 +263,14 @@ export const getBroadcasts = async (req: AuthRequest, res: Response): Promise<vo
 
 export const getBroadcastDetails = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const gym = await Gym.findOne({ ownerId: (req.user || (req as any).member)._id });
+    if (!gym) {
+      res.status(400).json({ message: 'Gym not found for this user' });
+      return;
+    }
+
     const id = req.params.id as string;
-    const broadcast = await Broadcast.findById(id);
+    const broadcast = await Broadcast.findOne({ _id: id, gymId: gym._id });
     if (!broadcast) {
       res.status(404).json({ message: 'Broadcast not found' });
       return;

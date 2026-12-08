@@ -70,19 +70,13 @@ function TrainersPageContent() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setTrainers(PREVIEW_TRAINERS_LIST);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchTrainers();
       setTrainers(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load trainers";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setTrainers(PREVIEW_TRAINERS_LIST);
       setIsPreviewMode(true);
     } finally {

@@ -32,10 +32,8 @@ export function VerifyEmailView({ userId = "" }: VerifyEmailViewProps) {
       setErrorMessage(null);
 
       try {
-        const data = await verifyEmailApi(trimmedUserId, codeToVerify);
-        if (data.token) {
-          window.localStorage.setItem("token", data.token);
-        }
+        await verifyEmailApi(trimmedUserId, codeToVerify);
+        window.localStorage.removeItem("token");
         router.push("/gym-setup");
       } catch (err) {
         setErrorMessage(

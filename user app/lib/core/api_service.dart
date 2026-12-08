@@ -5,9 +5,28 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 class ApiService {
   final Dio _dio = Dio(BaseOptions(
     baseUrl: dotenv.env['API_URL']!,
-    connectTimeout: const Duration(seconds: 10),
-    receiveTimeout: const Duration(seconds: 10),
+    connectTimeout: const Duration(seconds: 45),
+    receiveTimeout: const Duration(seconds: 45),
   ));
+
+  String _extractDioError(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map && data['message'] != null) {
+      return data['message'].toString();
+    }
+    switch (e.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return 'Server is taking too long to respond. Please try again in a moment.';
+      case DioExceptionType.connectionError:
+        return 'Unable to reach the server. Please check your internet connection.';
+      case DioExceptionType.cancel:
+        return 'Request was cancelled.';
+      default:
+        return fallback;
+    }
+  }
 
   ApiService() {
     _dio.interceptors.add(InterceptorsWrapper(
@@ -52,11 +71,7 @@ class ApiService {
       });
       return response.data;
     } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['message'] != null) {
-        throw data['message'];
-      }
-      throw e.message ?? 'Login failed';
+      throw _extractDioError(e, 'Invalid email/phone or password.');
     }
   }
 
@@ -67,11 +82,7 @@ class ApiService {
         if (currentPassword != null) 'currentPassword': currentPassword,
       });
     } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['message'] != null) {
-        throw data['message'];
-      }
-      throw e.message ?? 'Failed to change password';
+      throw _extractDioError(e, 'Failed to change password');
     }
   }
 
@@ -79,11 +90,7 @@ class ApiService {
     try {
       await _dio.post('/forgot-password', data: {'email': email});
     } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['message'] != null) {
-        throw data['message'];
-      }
-      throw e.message ?? 'Failed to send OTP';
+      throw _extractDioError(e, 'Failed to send OTP');
     }
   }
 
@@ -95,11 +102,7 @@ class ApiService {
         'newPassword': newPassword,
       });
     } on DioException catch (e) {
-      final data = e.response?.data;
-      if (data is Map && data['message'] != null) {
-        throw data['message'];
-      }
-      throw e.message ?? 'Failed to reset password';
+      throw _extractDioError(e, 'Failed to reset password');
     }
   }
 
@@ -109,7 +112,7 @@ class ApiService {
       final response = await _dio.get('/profile');
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to load profile');
     }
   }
 
@@ -119,7 +122,7 @@ class ApiService {
       final response = await _dio.get('/attendance');
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to load attendance');
     }
   }
 
@@ -129,7 +132,7 @@ class ApiService {
       final response = await _dio.get('/plans');
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to load plans');
     }
   }
 
@@ -138,7 +141,7 @@ class ApiService {
       final response = await _dio.post('/purchase-plan', data: {'planId': planId});
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to purchase plan');
     }
   }
 
@@ -148,7 +151,7 @@ class ApiService {
       final response = await _dio.get('/support');
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to load support messages');
     }
   }
 
@@ -157,7 +160,7 @@ class ApiService {
       final response = await _dio.post('/support', data: {'message': message});
       return response.data;
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to send message');
     }
   }
 
@@ -165,7 +168,7 @@ class ApiService {
     try {
       await _dio.put('/support/read');
     } on DioException catch (e) {
-      throw e.response?.data['message'] ?? e.message;
+      throw _extractDioError(e, 'Failed to mark messages as read');
     }
   }
 }

@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, Lock, RefreshCw } from "lucide-react";
+import { Bell, Lock, Monitor, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import {
   disable2FAApi,
-  fetchCurrentUser,
+  fetchActiveSessionsApi,
+  fetchCurrentUserStrict,
   fetchVapidPublicKeyApi,
+  revokeSessionApi,
   setup2FAApi,
   subscribePushApi,
   unsubscribePushApi,
   updatePasswordApi,
   updateUserSettingsApi,
   verify2FASetupApi,
+  type ActiveSessionItem,
 } from "@/lib/api";
 import { PREVIEW_USER } from "@/lib/preview-data";
 import {
@@ -83,6 +86,9 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [setupQrUrl, setSetupQrUrl] = useState<string | null>(null);
@@ -101,23 +107,10 @@ export default function SettingsPage() {
 
   const loadSettings = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        const s = PREVIEW_USER.user.settings ?? {};
-        setSettings({
-          emailNotifications: s.emailNotifications !== false,
-          pushNotifications: Boolean(s.pushNotifications),
-          twoFactorEnabled: Boolean(s.twoFactorEnabled),
-        });
-        setIsGoogleAuth(PREVIEW_USER.user.authProvider === "google");
-        setIsPreviewMode(true);
-        return;
-      }
-
-      const data = await fetchCurrentUser();
-      if (!data) {
-        throw new Error("Could not load user profile");
-      }
+      const [data, activeSessions] = await Promise.all([
+        fetchCurrentUserStrict(),
+        fetchActiveSessionsApi().catch(() => []),
+      ]);
 
       const s = data.user.settings ?? {};
       setSettings({
@@ -127,11 +120,15 @@ export default function SettingsPage() {
         twoFactorEnabled: Boolean(s.twoFactorEnabled),
       });
       setIsGoogleAuth(data.user.authProvider === "google");
+      setSessions(activeSessions);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load settings";
-      setErrorMessage(msg);
+      const isNoToken =
+        msg === "NO_TOKEN" || msg.includes("401") || msg.includes("Not authorized");
+      setErrorMessage(isNoToken ? null : msg);
       const s = PREVIEW_USER.user.settings ?? {};
       setSettings({
         emailNotifications: s.emailNotifications !== false,
@@ -429,6 +426,103 @@ export default function SettingsPage() {
               </div>
             </div>
           </section>
+
+          {!isPreviewMode && (
+            <section>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Monitor className="h-5 w-5 text-slate-800 dark:text-[#CFFF50]" />
+                  <h2 className="text-lg font-bold text-[var(--foreground)]">
+                    Active Sessions
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={sessionsLoading}
+                  onClick={async () => {
+                    setSessionsLoading(true);
+                    try {
+                      setSessions(await fetchActiveSessionsApi());
+                    } catch {
+                      showToast("Failed to refresh sessions", "error");
+                    } finally {
+                      setSessionsLoading(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${sessionsLoading ? "animate-spin" : ""}`}
+                  />
+                  Refresh
+                </button>
+              </div>
+
+              <div className="divide-y divide-[var(--border)]/60 rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                {sessions.length === 0 ? (
+                  <p className="px-6 py-8 text-center text-sm text-[var(--muted)]">
+                    No active sessions found.
+                  </p>
+                ) : (
+                  sessions.map((session) => {
+                    const mobile = /mobile|android|iphone|ipad/i.test(
+                      session.userAgent,
+                    );
+                    const Icon = mobile ? Smartphone : Monitor;
+                    const busy = revokingId === session.id;
+                    return (
+                      <div
+                        key={session.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300">
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-[var(--foreground)]">
+                              {session.userAgent}
+                            </p>
+                            <p className="mt-0.5 text-xs text-[var(--muted)]">
+                              IP: {session.ipAddress}
+                              {session.lastActive
+                                ? ` • ${new Date(session.lastActive).toLocaleString()}`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setRevokingId(session.id);
+                            const prev = sessions;
+                            setSessions((list) =>
+                              list.filter((item) => item.id !== session.id),
+                            );
+                            try {
+                              await revokeSessionApi(session.id);
+                              showToast("Session revoked", "success");
+                            } catch {
+                              setSessions(prev);
+                              showToast("Failed to revoke session", "error");
+                            } finally {
+                              setRevokingId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-500 hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {busy ? "Revoking..." : "Revoke"}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          )}
         </div>
       )}
 

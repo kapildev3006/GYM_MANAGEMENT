@@ -2,61 +2,194 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
 import {
+  AuthSessionError,
   createEvent,
-  fetchCurrentUser,
+  fetchCurrentUserStrict,
   fetchEvents,
   fetchNotifications,
   fetchSearchDirectory,
+  logoutApi,
   markNotificationRead,
 } from "@/lib/api";
 import { computePlanStatus } from "@/lib/plan-status";
-import { PREVIEW_EVENTS, PREVIEW_NOTIFICATIONS, PREVIEW_USER } from "@/lib/preview-data";
+import {
+  connectGymRooms,
+  disconnectGymSocket,
+  subscribeGymSocketEvent,
+} from "@/lib/socket";
 import type { EventItem, NotificationItem, SearchEntity, UserData } from "@/types/dashboard";
 
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+interface DashboardShellProps {
+  children: React.ReactNode;
+  initialAuthStatus?: "authenticated" | "unauthenticated" | "unauthorized" | "error";
+  initialUserData?: UserData | null;
+  initialEvents?: EventItem[];
+  initialNotifications?: NotificationItem[];
+}
+
+export function DashboardShell({
+  children,
+  initialAuthStatus = "unauthenticated",
+  initialUserData = null,
+  initialEvents = [],
+  initialNotifications = [],
+}: DashboardShellProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
-  const [userData, setUserData] = useState<UserData | null>(null);
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [userData, setUserData] = useState<UserData | null>(initialUserData);
+  const [events, setEvents] = useState<EventItem[]>(initialEvents);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    initialNotifications,
+  );
   const [searchDirectory, setSearchDirectory] = useState<SearchEntity[]>([]);
 
   useEffect(() => {
     let active = true;
     const loadShellData = async () => {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        if (!active) return;
-        setUserData(PREVIEW_USER);
-        setEvents(PREVIEW_EVENTS);
-        setNotifications(PREVIEW_NOTIFICATIONS);
+      if (initialAuthStatus === "unauthorized") {
+        await logoutApi();
+        window.localStorage.removeItem("token");
+        disconnectGymSocket();
+        router.replace("/login");
         return;
       }
 
-      const [user, evs, notifs, dir] = await Promise.all([
-        fetchCurrentUser().catch(() => null),
+      if (initialAuthStatus === "authenticated" && initialUserData) {
+        connectGymRooms([initialUserData.user?._id, initialUserData.gym?._id]);
+        const dir = await fetchSearchDirectory().catch(() => []);
+        if (active) setSearchDirectory(dir);
+        return;
+      }
+
+      // Check for a pre-existing legacy localStorage token to auto-sync into httpOnly cookie
+      const legacyToken = window.localStorage.getItem("token");
+      if (!legacyToken) {
+        return;
+      }
+
+      let user: UserData | null = null;
+      try {
+        user = await fetchCurrentUserStrict();
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof AuthSessionError) {
+          if (err.status === 403 && err.isSuspended) {
+            window.localStorage.removeItem("token");
+            disconnectGymSocket();
+            router.replace(
+              err.suspensionId
+                ? `/suspended/${err.suspensionId}`
+                : "/login",
+            );
+            return;
+          }
+          if (err.status === 401) {
+            window.localStorage.removeItem("token");
+            disconnectGymSocket();
+            router.replace("/login");
+            return;
+          }
+        }
+      }
+
+      if (!active) return;
+      if (!user) {
+        await logoutApi();
+        window.localStorage.removeItem("token");
+        disconnectGymSocket();
+        router.replace("/login");
+        return;
+      }
+
+      window.localStorage.removeItem("token");
+      if (user.user?.role !== "superadmin" && !user.gym) {
+        window.localStorage.setItem("isGymSetup", "false");
+        router.replace("/gym-setup");
+        return;
+      }
+      window.localStorage.setItem("isGymSetup", "true");
+      connectGymRooms([user.user?._id, user.gym?._id]);
+
+      const [evs, notifs, dir] = await Promise.all([
         fetchEvents().catch(() => []),
         fetchNotifications().catch(() => []),
         fetchSearchDirectory().catch(() => []),
       ]);
       if (!active) return;
-      setUserData(user ?? PREVIEW_USER);
+      setUserData(user);
       setEvents(evs);
       setNotifications(notifs);
       setSearchDirectory(dir);
     };
-    loadShellData();
+    void loadShellData();
+
+    const unsubscribe = subscribeGymSocketEvent((name, payload) => {
+      if (!active) return;
+      if (name === "account_suspended") {
+        const data = (payload ?? {}) as { suspensionId?: string };
+        window.localStorage.removeItem("token");
+        disconnectGymSocket();
+        router.replace(
+          data.suspensionId
+            ? `/suspended/${data.suspensionId}`
+            : "/login",
+        );
+      } else if (name === "new_notification") {
+        const raw = (payload ?? {}) as {
+          _id?: string;
+          id?: string;
+          title?: string;
+          message?: string;
+          type?: string;
+          createdAt?: string;
+          route?: string | null;
+          targetRoute?: string | null;
+        };
+        const incoming: NotificationItem = {
+          id: raw._id || raw.id || `notif-${Date.now()}`,
+          title: raw.title || "Notification",
+          message: raw.message || "",
+          timestamp: raw.createdAt || new Date().toISOString(),
+          type: raw.type || "System",
+          isRead: false,
+          targetRoute: raw.targetRoute ?? raw.route ?? null,
+        };
+        setNotifications((prev) =>
+          prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev],
+        );
+      }
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, []);
+  }, [
+    initialAuthStatus,
+    initialUserData,
+    router,
+  ]);
 
   const planStatus = computePlanStatus(userData?.gym);
   const unreadNotifications = notifications.filter((n) => !n.isRead).length;
+
+  useEffect(() => {
+    if (
+      userData &&
+      userData.user?.role !== "superadmin" &&
+      planStatus.requiresUpgrade &&
+      pathname !== "/dashboard"
+    ) {
+      router.replace("/dashboard");
+    }
+  }, [userData, planStatus.requiresUpgrade, pathname, router]);
 
   const handleMarkRead = async (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));

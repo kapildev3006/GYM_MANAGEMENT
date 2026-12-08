@@ -3,3 +3,7 @@
 
 # Ignore credentials file
 credential.txt
+
+# Ignore flutter gym_owner_web and superadmin_web
+/gym_owner_web/
+/superadmin_web/

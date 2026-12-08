@@ -63,20 +63,14 @@ function EquipmentPageContent() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setEquipmentList(buildPreviewEquipment());
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchEquipment();
       setEquipmentList(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load equipment";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setEquipmentList(buildPreviewEquipment());
       setIsPreviewMode(true);
     } finally {

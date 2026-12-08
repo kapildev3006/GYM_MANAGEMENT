@@ -22,7 +22,12 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
       // Get user from the token
       req.user = await User.findById(decoded.id).select('-password');
 
-      if (req.user && req.user.status === 'suspended') {
+      if (!req.user) {
+        res.status(401).json({ message: 'Not authorized, user not found' });
+        return;
+      }
+
+      if (req.user.status === 'suspended') {
         res.status(403).json({ message: 'Account Suspended', isSuspended: true, suspensionId: req.user.suspensionId });
         return;
       }
@@ -37,4 +42,15 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
   if (!token) {
     res.status(401).json({ message: 'Not authorized, no token' });
   }
+};
+
+/**
+ * Ensures the authenticated user has the superadmin role.
+ */
+export const requireSuperadmin = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  if (req.user?.role !== 'superadmin') {
+    res.status(403).json({ message: 'Forbidden. Superadmin only.' });
+    return;
+  }
+  next();
 };

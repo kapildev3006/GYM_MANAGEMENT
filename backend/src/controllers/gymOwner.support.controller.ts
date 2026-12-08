@@ -16,7 +16,7 @@ export const getMembersWithMessages = async (req: AuthRequest, res: Response) =>
 
     // Find all distinct members who have messages with this gym owner
     const memberIds = await MemberMessage.distinct('memberId', { gymId });
-    const members = await Member.find({ _id: { $in: memberIds } }).select('name email imageUrl status');
+    const members = await Member.find({ _id: { $in: memberIds }, gymId }).select('name email imageUrl status');
     
     res.json(members);
   } catch (error: any) {
@@ -33,6 +33,9 @@ export const getGymOwnerMemberMessages = async (req: AuthRequest, res: Response)
     const gym = await Gym.findOne({ ownerId });
     if (!gym) return res.status(404).json({ message: 'Gym not found' });
     const gymId = gym._id;
+
+    const member = await Member.findOne({ _id: memberId, gymId }).select('_id');
+    if (!member) return res.status(404).json({ message: 'Member not found in this gym' });
 
     const messages = await MemberMessage.find({ gymId, memberId }).sort({ createdAt: 1 });
     res.json(messages);
@@ -55,6 +58,9 @@ export const sendGymOwnerMemberMessage = async (req: AuthRequest, res: Response)
 
     if (!memberId) return res.status(400).json({ message: 'Member ID is required' });
     if (!message) return res.status(400).json({ message: 'Message is required' });
+
+    const member = await Member.findOne({ _id: memberId, gymId }).select('_id');
+    if (!member) return res.status(404).json({ message: 'Member not found in this gym' });
 
     const newMessage = await MemberMessage.create({
       memberId,
@@ -83,6 +89,9 @@ export const markGymOwnerMemberMessagesAsRead = async (req: AuthRequest, res: Re
     const gym = await Gym.findOne({ ownerId });
     if (!gym) return res.status(404).json({ message: 'Gym not found' });
     const gymId = gym._id;
+
+    const member = await Member.findOne({ _id: memberId, gymId }).select('_id');
+    if (!member) return res.status(404).json({ message: 'Member not found in this gym' });
 
     await MemberMessage.updateMany(
       { gymId, memberId, senderRole: 'member', isRead: false },

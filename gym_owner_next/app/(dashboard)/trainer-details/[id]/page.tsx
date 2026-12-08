@@ -72,20 +72,6 @@ function TrainerDetailsContent({
 
   const loadDetails = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        const found =
-          PREVIEW_TRAINERS_LIST.find((t) => t.id === trainerId) ??
-          PREVIEW_TRAINERS_LIST[0] ??
-          null;
-        setTrainer(found);
-        setAssignedMembers(
-          found ? PREVIEW_MEMBERS.filter((m) => m.trainerId === found.id) : [],
-        );
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [tList, mList] = await Promise.all([fetchTrainers(), fetchMembers()]);
       const found = tList.find((t) => t.id === trainerId) ?? tList[0] ?? null;
       setTrainer(found);

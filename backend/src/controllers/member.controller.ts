@@ -3,6 +3,7 @@ import Member from '../models/Member.model';
 import Gym from '../models/Gym.model';
 import Trainer from '../models/Trainer.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
+import { stripTenantFields } from '../utils/tenant';
 import bcrypt from 'bcryptjs';
 import { sendMemberWelcomeEmail } from '../utils/email';
 
@@ -39,6 +40,14 @@ export const addMember = async (req: AuthRequest, res: Response): Promise<void> 
       return;
     }
 
+    if (trainerId) {
+      const trainer = await Trainer.findOne({ _id: trainerId, gymId }).select('_id');
+      if (!trainer) {
+        res.status(400).json({ message: 'Selected trainer does not belong to this gym' });
+        return;
+      }
+    }
+
     const dobDate = new Date(dob);
     const day = dobDate.getDate().toString().padStart(2, '0');
     const month = (dobDate.getMonth() + 1).toString().padStart(2, '0');
@@ -68,7 +77,7 @@ export const addMember = async (req: AuthRequest, res: Response): Promise<void> 
     });
 
     if (trainerId) {
-      await Trainer.findByIdAndUpdate(trainerId, { $inc: { assignedMembers: 1 } });
+      await Trainer.findOneAndUpdate({ _id: trainerId, gymId }, { $inc: { assignedMembers: 1 } });
     }
 
     if (email) {
@@ -96,17 +105,33 @@ export const updateMember = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
+    const sanitizedBody = stripTenantFields(req.body);
+    delete (sanitizedBody as any).password;
+
     const oldTrainerId = member.trainerId?.toString();
-    const newTrainerId = req.body.trainerId;
+    const hasTrainerUpdate = Object.prototype.hasOwnProperty.call(req.body, 'trainerId');
+    const newTrainerId = hasTrainerUpdate ? req.body.trainerId : oldTrainerId;
 
-    const updatedMember = await Member.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (hasTrainerUpdate && newTrainerId && newTrainerId !== oldTrainerId) {
+      const trainer = await Trainer.findOne({ _id: newTrainerId, gymId }).select('_id');
+      if (!trainer) {
+        res.status(400).json({ message: 'Selected trainer does not belong to this gym' });
+        return;
+      }
+    }
 
-    if (oldTrainerId !== newTrainerId) {
+    const updatedMember = await Member.findOneAndUpdate(
+      { _id: req.params.id as string, gymId },
+      sanitizedBody,
+      { new: true }
+    );
+
+    if (hasTrainerUpdate && oldTrainerId !== newTrainerId) {
       if (oldTrainerId) {
-        await Trainer.findByIdAndUpdate(oldTrainerId, { $inc: { assignedMembers: -1 } });
+        await Trainer.findOneAndUpdate({ _id: oldTrainerId, gymId }, { $inc: { assignedMembers: -1 } });
       }
       if (newTrainerId) {
-        await Trainer.findByIdAndUpdate(newTrainerId, { $inc: { assignedMembers: 1 } });
+        await Trainer.findOneAndUpdate({ _id: newTrainerId, gymId }, { $inc: { assignedMembers: 1 } });
       }
     }
 
@@ -134,7 +159,7 @@ export const deleteMember = async (req: AuthRequest, res: Response): Promise<voi
     await member.deleteOne();
 
     if (trainerId) {
-      await Trainer.findByIdAndUpdate(trainerId, { $inc: { assignedMembers: -1 } });
+      await Trainer.findOneAndUpdate({ _id: trainerId, gymId }, { $inc: { assignedMembers: -1 } });
     }
 
     res.json({ message: 'Member removed' });

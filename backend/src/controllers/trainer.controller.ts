@@ -2,6 +2,7 @@ import { Response } from 'express';
 import Trainer from '../models/Trainer.model';
 import Gym from '../models/Gym.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
+import { stripTenantFields } from '../utils/tenant';
 
 const getGymId = async (userId: string) => {
   const gym = await Gym.findOne({ ownerId: userId });
@@ -64,7 +65,11 @@ export const updateTrainer = async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const updatedTrainer = await Trainer.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updatedTrainer = await Trainer.findOneAndUpdate(
+      { _id: req.params.id as string, gymId },
+      stripTenantFields(req.body),
+      { new: true }
+    );
     res.json(updatedTrainer);
   } catch (error: any) {
     res.status(500).json({ message: error.message });

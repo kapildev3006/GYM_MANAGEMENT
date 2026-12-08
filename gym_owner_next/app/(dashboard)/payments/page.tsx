@@ -20,6 +20,7 @@ import {
   PaymentStatCards,
   TransactionsList,
 } from "@/components/payments/payment-views";
+import { subscribeGymSocketEvent } from "@/lib/socket";
 import type { Member } from "@/types/member";
 import type { MembershipPlan } from "@/types/plan";
 import type {
@@ -86,15 +87,6 @@ function PaymentsPageContent() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setPayments(buildPreviewPayments());
-        setMembers(PREVIEW_MEMBERS);
-        setPlans(PREVIEW_PLANS_LIST);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [pList, mList, planList] = await Promise.all([
         fetchPayments(),
         fetchMembers(),
@@ -104,10 +96,11 @@ function PaymentsPageContent() {
       setMembers(mList);
       setPlans(planList);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load payments";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setPayments(buildPreviewPayments());
       setMembers(PREVIEW_MEMBERS);
       setPlans(PREVIEW_PLANS_LIST);
@@ -131,8 +124,15 @@ function PaymentsPageContent() {
       await loadAll();
     };
     init();
+    const unsubscribe = subscribeGymSocketEvent((name) => {
+      if (!active) return;
+      if (name === "new_payment") {
+        void loadAll();
+      }
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [loadAll]);
 

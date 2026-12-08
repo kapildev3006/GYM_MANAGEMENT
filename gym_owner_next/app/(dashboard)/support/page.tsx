@@ -21,6 +21,10 @@ import {
 import { SupportChatDrawer } from "@/components/support/chat-drawer";
 import { MemberSupportPanel } from "@/components/support/member-support-panel";
 import { SuperadminSupportPanel } from "@/components/support/superadmin-support-panel";
+import {
+  joinSuspensionSocketRoom,
+  subscribeGymSocketEvent,
+} from "@/lib/socket";
 import type {
   SupportChatMember,
   SupportMessage,
@@ -70,17 +74,6 @@ function SupportPageContent() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        const threads = buildPreviewMemberThreads();
-        setMembers(PREVIEW_SUPPORT_MEMBERS);
-        setPreviewThreads(threads);
-        setSuperadminMessages(buildPreviewSuperadminMessages());
-        setSuspensionId("preview-thread");
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [chatMembers, userData] = await Promise.all([
         fetchSupportMembers(),
         fetchCurrentUser().catch(() => null),
@@ -91,6 +84,7 @@ function SupportPageContent() {
       setSuspensionId(suspId);
 
       if (suspId) {
+        joinSuspensionSocketRoom(suspId);
         setLoadingSuperadmin(true);
         const saMsgs = await fetchSuperadminMessages(suspId);
         setSuperadminMessages(saMsgs);
@@ -101,9 +95,10 @@ function SupportPageContent() {
       }
 
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load support";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       const threads = buildPreviewMemberThreads();
       setMembers(PREVIEW_SUPPORT_MEMBERS);
       setPreviewThreads(threads);
@@ -129,6 +124,28 @@ function SupportPageContent() {
       active = false;
     };
   }, [loadAll]);
+
+  // Live Socket updates for Member Support and Superadmin Support messages
+  useEffect(() => {
+    if (isPreviewMode) return;
+    return subscribeGymSocketEvent((name, payload) => {
+      if (name === "new_member_support_message" && selectedMember) {
+        const msg = (payload ?? {}) as { memberId?: string };
+        if (!msg.memberId || msg.memberId === selectedMember.id) {
+          void fetchMemberSupportMessages(selectedMember.id)
+            .then((msgs) => {
+              setMemberMessages(msgs);
+              void markMemberSupportRead(selectedMember.id);
+            })
+            .catch(() => {});
+        }
+      } else if (name === "new_suspension_message" && suspensionId) {
+        void fetchSuperadminMessages(suspensionId)
+          .then((msgs) => setSuperadminMessages(msgs))
+          .catch(() => {});
+      }
+    });
+  }, [isPreviewMode, selectedMember, suspensionId]);
 
   // Switch to Superadmin tab & open drawer when ?messageId=... is present
   useEffect(() => {

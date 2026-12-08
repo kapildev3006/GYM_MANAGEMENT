@@ -37,16 +37,53 @@ import type {
   SendBroadcastInput,
 } from "@/types/broadcast";
 
-function getToken(): string | null {
+function getLegacyToken(): string | null {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem("token");
 }
 
-function authHeaders(token: string): HeadersInit {
-  return {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-  };
+async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const legacyToken = getLegacyToken();
+  if (legacyToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${legacyToken}`);
+  }
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+  return fetch(`${env.apiUrl}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+}
+
+async function extractErrorMessage(
+  res: Response,
+  fallback: string,
+): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return fallback;
+    const parsed = JSON.parse(text) as { message?: string };
+    return parsed.message || text;
+  } catch {
+    return fallback;
+  }
+}
+
+async function throwApiError(res: Response, fallback: string): Promise<never> {
+  if (res.status === 401) {
+    throw new Error("NO_TOKEN");
+  }
+  throw new Error(await extractErrorMessage(res, fallback));
 }
 
 function mapMember(raw: Record<string, unknown>): Member {
@@ -69,21 +106,13 @@ function mapMember(raw: Record<string, unknown>): Member {
 }
 
 export async function fetchMembers(): Promise<Member[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/members`, {
-    headers: authHeaders(token),
-  });
-  if (!res.ok) throw new Error(`Failed to fetch members (${res.status})`);
+  const res = await apiFetch("/members", { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, `Failed to fetch members (${res.status})`);
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapMember) : [];
 }
 
 export async function createMember(member: Omit<Member, "id">): Promise<Member> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     name: member.name,
     email: member.email,
@@ -100,22 +129,15 @@ export async function createMember(member: Omit<Member, "id">): Promise<Member> 
     ...(member.trainerId ? { trainerId: member.trainerId } : {}),
   };
 
-  const res = await fetch(`${env.apiUrl}/members`, {
+  const res = await apiFetch("/members", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create member (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to create member (${res.status})`);
   return mapMember((await res.json()) as Record<string, unknown>);
 }
 
 export async function updateMemberApi(member: Member): Promise<Member> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     _id: member.id,
     name: member.name,
@@ -133,96 +155,64 @@ export async function updateMemberApi(member: Member): Promise<Member> {
     trainerId: member.trainerId ?? null,
   };
 
-  const res = await fetch(`${env.apiUrl}/members/${member.id}`, {
+  const res = await apiFetch(`/members/${member.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update member (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to update member (${res.status})`);
   return mapMember((await res.json()) as Record<string, unknown>);
 }
 
 export async function deleteMemberApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/members/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete member (${res.status})`);
-  }
+  const res = await apiFetch(`/members/${id}`, { method: "DELETE" });
+  if (!res.ok) await throwApiError(res, `Failed to delete member (${res.status})`);
 }
 
 export async function fetchPlansOptions(): Promise<PlanOption[]> {
-  const token = getToken();
-  if (!token) return [];
-
-  const res = await fetch(`${env.apiUrl}/plans`, {
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/plans", { cache: "no-store" });
   if (!res.ok) return [];
   const list = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(list)
     ? list.map((p) => ({
-      id: String(p._id ?? p.id ?? ""),
-      name: String(p.name ?? ""),
-      price: p.price !== undefined ? Number(p.price) : undefined,
-      duration: p.duration ? String(p.duration) : undefined,
-    }))
+        id: String(p._id ?? p.id ?? ""),
+        name: String(p.name ?? ""),
+        price: p.price !== undefined ? Number(p.price) : undefined,
+        duration: p.duration ? String(p.duration) : undefined,
+      }))
     : [];
 }
 
 export async function fetchTrainersOptions(): Promise<TrainerOption[]> {
-  const token = getToken();
-  if (!token) return [];
-
-  const res = await fetch(`${env.apiUrl}/trainers`, {
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/trainers", { cache: "no-store" });
   if (!res.ok) return [];
   const list = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(list)
     ? list.map((t) => ({
-      id: String(t._id ?? t.id ?? ""),
-      name: String(t.name ?? ""),
-      specialization: t.specialization ? String(t.specialization) : undefined,
-    }))
+        id: String(t._id ?? t.id ?? ""),
+        name: String(t.name ?? ""),
+        specialization: t.specialization ? String(t.specialization) : undefined,
+      }))
     : [];
 }
 
 export async function uploadMemberFile(file: File): Promise<string | null> {
-  const token = getToken();
-  if (!token) return null;
-
   const form = new FormData();
   form.append("file", file);
 
-  const res = await fetch(`${env.apiUrl}/upload`, {
+  const res = await apiFetch("/upload", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Upload failed (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Upload failed (${res.status})`);
   const data = (await res.json()) as { url?: string };
   if (!data.url) return null;
   return data.url.startsWith("/") ? `${env.socketUrl}${data.url}` : data.url;
 }
 
 export async function deleteMemberFile(url: string): Promise<void> {
-  const token = getToken();
-  if (!token || !url) return;
-  await fetch(`${env.apiUrl}/upload?url=${encodeURIComponent(url)}`, {
+  if (!url) return;
+  await apiFetch(`/upload?url=${encodeURIComponent(url)}`, {
     method: "DELETE",
-    headers: authHeaders(token),
   });
 }
 
@@ -246,21 +236,13 @@ function mapTrainer(raw: Record<string, unknown>): Trainer {
 }
 
 export async function fetchTrainers(): Promise<Trainer[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/trainers`, {
-    headers: authHeaders(token),
-  });
-  if (!res.ok) throw new Error(`Failed to fetch trainers (${res.status})`);
+  const res = await apiFetch("/trainers", { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, `Failed to fetch trainers (${res.status})`);
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapTrainer) : [];
 }
 
 export async function createTrainer(trainer: Omit<Trainer, "id">): Promise<Trainer> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     name: trainer.name,
     specialization: trainer.specialization,
@@ -275,22 +257,15 @@ export async function createTrainer(trainer: Omit<Trainer, "id">): Promise<Train
     ...(trainer.imageUrl ? { imageUrl: trainer.imageUrl } : {}),
   };
 
-  const res = await fetch(`${env.apiUrl}/trainers`, {
+  const res = await apiFetch("/trainers", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create trainer (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to create trainer (${res.status})`);
   return mapTrainer((await res.json()) as Record<string, unknown>);
 }
 
 export async function updateTrainerApi(trainer: Trainer): Promise<Trainer> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     _id: trainer.id,
     name: trainer.name,
@@ -306,30 +281,17 @@ export async function updateTrainerApi(trainer: Trainer): Promise<Trainer> {
     imageUrl: trainer.imageUrl ?? "",
   };
 
-  const res = await fetch(`${env.apiUrl}/trainers/${trainer.id}`, {
+  const res = await apiFetch(`/trainers/${trainer.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update trainer (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to update trainer (${res.status})`);
   return mapTrainer((await res.json()) as Record<string, unknown>);
 }
 
 export async function deleteTrainerApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/trainers/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete trainer (${res.status})`);
-  }
+  const res = await apiFetch(`/trainers/${id}`, { method: "DELETE" });
+  if (!res.ok) await throwApiError(res, `Failed to delete trainer (${res.status})`);
 }
 
 function mapStaff(raw: Record<string, unknown>): Staff {
@@ -347,21 +309,13 @@ function mapStaff(raw: Record<string, unknown>): Staff {
 }
 
 export async function fetchStaff(): Promise<Staff[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/staff`, {
-    headers: authHeaders(token),
-  });
-  if (!res.ok) throw new Error(`Failed to fetch staff (${res.status})`);
+  const res = await apiFetch("/staff", { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, `Failed to fetch staff (${res.status})`);
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapStaff) : [];
 }
 
 export async function createStaff(staff: Omit<Staff, "id">): Promise<Staff> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     name: staff.name,
     role: staff.role,
@@ -373,22 +327,15 @@ export async function createStaff(staff: Omit<Staff, "id">): Promise<Staff> {
     ...(staff.idProofUrl ? { idProofUrl: staff.idProofUrl } : {}),
   };
 
-  const res = await fetch(`${env.apiUrl}/staff`, {
+  const res = await apiFetch("/staff", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create staff (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to create staff (${res.status})`);
   return mapStaff((await res.json()) as Record<string, unknown>);
 }
 
 export async function updateStaffApi(staff: Staff): Promise<Staff> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     _id: staff.id,
     name: staff.name,
@@ -401,36 +348,25 @@ export async function updateStaffApi(staff: Staff): Promise<Staff> {
     idProofUrl: staff.idProofUrl ?? "",
   };
 
-  const res = await fetch(`${env.apiUrl}/staff/${staff.id}`, {
+  const res = await apiFetch(`/staff/${staff.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update staff (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to update staff (${res.status})`);
   return mapStaff((await res.json()) as Record<string, unknown>);
 }
 
 export async function deleteStaffApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/staff/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete staff (${res.status})`);
-  }
+  const res = await apiFetch(`/staff/${id}`, { method: "DELETE" });
+  if (!res.ok) await throwApiError(res, `Failed to delete staff (${res.status})`);
 }
 
 function mapPlan(raw: Record<string, unknown>): MembershipPlan {
   const rawPrice = Number(raw.price ?? 0);
   const rawDiscount =
-    raw.discountPrice !== undefined && raw.discountPrice !== null && raw.discountPrice !== ""
+    raw.discountPrice !== undefined &&
+    raw.discountPrice !== null &&
+    raw.discountPrice !== ""
       ? Number(raw.discountPrice)
       : undefined;
 
@@ -439,7 +375,9 @@ function mapPlan(raw: Record<string, unknown>): MembershipPlan {
     name: String(raw.name ?? ""),
     price: Number.isFinite(rawPrice) ? rawPrice : 0,
     discountPrice:
-      rawDiscount !== undefined && Number.isFinite(rawDiscount) ? rawDiscount : undefined,
+      rawDiscount !== undefined && Number.isFinite(rawDiscount)
+        ? rawDiscount
+        : undefined,
     duration: String(raw.duration ?? ""),
     features: Array.isArray(raw.features) ? raw.features.map(String) : [],
     colorHex: String(raw.colorHex ?? "#CFFF50"),
@@ -449,29 +387,20 @@ function mapPlan(raw: Record<string, unknown>): MembershipPlan {
 }
 
 export async function fetchPlans(): Promise<MembershipPlan[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/plans`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`Plans request failed with status ${res.status}`);
-  }
+  const res = await apiFetch("/plans", { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, `Plans request failed with status ${res.status}`);
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
   return list.map((item) => mapPlan(item as Record<string, unknown>));
 }
 
 export async function createPlan(plan: PlanFormInput): Promise<MembershipPlan> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const payload = {
     name: plan.name,
     price: plan.price,
-    ...(plan.discountPrice !== undefined ? { discountPrice: plan.discountPrice } : {}),
+    ...(plan.discountPrice !== undefined
+      ? { discountPrice: plan.discountPrice }
+      : {}),
     duration: plan.duration,
     features: plan.features,
     colorHex: plan.colorHex,
@@ -479,23 +408,18 @@ export async function createPlan(plan: PlanFormInput): Promise<MembershipPlan> {
     isActive: plan.isActive,
   };
 
-  const res = await fetch(`${env.apiUrl}/plans`, {
+  const res = await apiFetch("/plans", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create plan (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to create plan (${res.status})`);
   const data = (await res.json()) as Record<string, unknown>;
   return mapPlan(data);
 }
 
-export async function updatePlanApi(plan: MembershipPlan): Promise<MembershipPlan> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
+export async function updatePlanApi(
+  plan: MembershipPlan,
+): Promise<MembershipPlan> {
   const payload = {
     _id: plan.id,
     name: plan.name,
@@ -508,66 +432,43 @@ export async function updatePlanApi(plan: MembershipPlan): Promise<MembershipPla
     isActive: plan.isActive,
   };
 
-  const res = await fetch(`${env.apiUrl}/plans/${plan.id}`, {
+  const res = await apiFetch(`/plans/${plan.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update plan (${res.status})`);
-  }
+  if (!res.ok) await throwApiError(res, `Failed to update plan (${res.status})`);
   const data = (await res.json()) as Record<string, unknown>;
   return mapPlan(data);
 }
 
 export async function deletePlanApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/plans/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete plan (${res.status})`);
-  }
+  const res = await apiFetch(`/plans/${id}`, { method: "DELETE" });
+  if (!res.ok) await throwApiError(res, `Failed to delete plan (${res.status})`);
 }
 
 export async function fetchDashboardStats(): Promise<DashboardData> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/dashboard/stats`, {
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/dashboard/stats", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Failed to fetch dashboard stats (${res.status})`);
+    await throwApiError(res, `Failed to fetch dashboard stats (${res.status})`);
   }
   return res.json();
 }
 
 export async function fetchCurrentUser(): Promise<UserData | null> {
-  const token = getToken();
-  if (!token) return null;
-
-  const res = await fetch(`${env.apiUrl}/auth/me`, {
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/auth/me", { cache: "no-store" });
   if (!res.ok) return null;
   return res.json();
 }
 
 export async function fetchEvents(): Promise<EventItem[]> {
-  const token = getToken();
-  if (!token) return [];
-
-  const res = await fetch(`${env.apiUrl}/events`, {
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/events", { cache: "no-store" });
   if (!res.ok) return [];
-  const raw = (await res.json()) as Array<{ _id?: string; id?: string; title?: string; date?: string }>;
+  const raw = (await res.json()) as Array<{
+    _id?: string;
+    id?: string;
+    title?: string;
+    date?: string;
+  }>;
   return raw.map((e) => ({
     id: e._id || e.id || String(Date.now()),
     title: e.title || "",
@@ -575,17 +476,21 @@ export async function fetchEvents(): Promise<EventItem[]> {
   }));
 }
 
-export async function createEvent(title: string, date: string): Promise<EventItem | null> {
-  const token = getToken();
-  if (!token) return null;
-
-  const res = await fetch(`${env.apiUrl}/events`, {
+export async function createEvent(
+  title: string,
+  date: string,
+): Promise<EventItem | null> {
+  const res = await apiFetch("/events", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ title, date }),
   });
   if (!res.ok) return null;
-  const e = (await res.json()) as { _id?: string; id?: string; title?: string; date?: string };
+  const e = (await res.json()) as {
+    _id?: string;
+    id?: string;
+    title?: string;
+    date?: string;
+  };
   return {
     id: e._id || e.id || String(Date.now()),
     title: e.title || title,
@@ -619,77 +524,66 @@ function mapNotification(n: RawNotificationDto): NotificationItem {
 }
 
 export async function fetchNotifications(): Promise<NotificationItem[]> {
-  const token = getToken();
-  if (!token) return [];
-
-  const res = await fetch(`${env.apiUrl}/notifications`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/notifications", { cache: "no-store" });
   if (!res.ok) return [];
   const raw = (await res.json()) as RawNotificationDto[];
   return Array.isArray(raw) ? raw.map(mapNotification) : [];
 }
 
 export async function fetchNotificationsStrict(): Promise<NotificationItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/notifications", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Notifications request failed with status ${res.status}`);
+    await throwApiError(res, `Notifications request failed with status ${res.status}`);
   }
   const raw = (await res.json()) as RawNotificationDto[];
   return Array.isArray(raw) ? raw.map(mapNotification) : [];
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
-  const token = getToken();
-  if (!token || !id) return;
-  await fetch(`${env.apiUrl}/notifications/${id}/read`, {
-    method: "PUT",
-    headers: authHeaders(token),
-  });
+  if (!id) return;
+  await apiFetch(`/notifications/${id}/read`, { method: "PUT" });
 }
 
 export async function markAllNotificationsRead(): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-  const res = await fetch(`${env.apiUrl}/notifications/read-all`, {
-    method: "PUT",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/notifications/read-all", { method: "PUT" });
   if (!res.ok) {
-    throw new Error(`Failed to mark all read (${res.status})`);
+    await throwApiError(res, `Failed to mark all read (${res.status})`);
   }
 }
 
 export async function fetchSearchDirectory(): Promise<SearchEntity[]> {
-  const token = getToken();
-  if (!token) return [];
-
   const [membersRes, trainersRes, staffRes] = await Promise.allSettled([
-    fetch(`${env.apiUrl}/members`, { headers: authHeaders(token) }),
-    fetch(`${env.apiUrl}/trainers`, { headers: authHeaders(token) }),
-    fetch(`${env.apiUrl}/staff`, { headers: authHeaders(token) }),
+    apiFetch("/members", { cache: "no-store" }),
+    apiFetch("/trainers", { cache: "no-store" }),
+    apiFetch("/staff", { cache: "no-store" }),
   ]);
 
   const results: SearchEntity[] = [];
 
   if (membersRes.status === "fulfilled" && membersRes.value.ok) {
-    const list = (await membersRes.value.json()) as Array<{ _id?: string; id?: string; name?: string }>;
+    const list = (await membersRes.value.json()) as Array<{
+      _id?: string;
+      id?: string;
+      name?: string;
+    }>;
     for (const m of list) {
       if (m.name) {
-        results.push({ id: m._id || m.id || m.name, name: m.name, kind: "Member", route: "/members" });
+        results.push({
+          id: m._id || m.id || m.name,
+          name: m.name,
+          kind: "Member",
+          route: "/members",
+        });
       }
     }
   }
 
   if (trainersRes.status === "fulfilled" && trainersRes.value.ok) {
-    const list = (await trainersRes.value.json()) as Array<{ _id?: string; id?: string; name?: string }>;
+    const list = (await trainersRes.value.json()) as Array<{
+      _id?: string;
+      id?: string;
+      name?: string;
+    }>;
     for (const t of list) {
       const id = t._id || t.id || "";
       if (t.name && id) {
@@ -704,10 +598,19 @@ export async function fetchSearchDirectory(): Promise<SearchEntity[]> {
   }
 
   if (staffRes.status === "fulfilled" && staffRes.value.ok) {
-    const list = (await staffRes.value.json()) as Array<{ _id?: string; id?: string; name?: string }>;
+    const list = (await staffRes.value.json()) as Array<{
+      _id?: string;
+      id?: string;
+      name?: string;
+    }>;
     for (const s of list) {
       if (s.name) {
-        results.push({ id: s._id || s.id || s.name, name: s.name, kind: "Staff", route: "/staff" });
+        results.push({
+          id: s._id || s.id || s.name,
+          name: s.name,
+          kind: "Staff",
+          route: "/staff",
+        });
       }
     }
   }
@@ -741,18 +644,12 @@ function mapAttendanceRecord(raw: Record<string, unknown>): AttendanceRecord {
 export async function fetchAttendance(
   dateStr: string,
 ): Promise<AttendanceRecord[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(
-    `${env.apiUrl}/attendance?date=${encodeURIComponent(dateStr)}`,
-    {
-      headers: authHeaders(token),
-      cache: "no-store",
-    },
+  const res = await apiFetch(
+    `/attendance?date=${encodeURIComponent(dateStr)}`,
+    { cache: "no-store" },
   );
   if (!res.ok) {
-    throw new Error(`Attendance request failed with status ${res.status}`);
+    await throwApiError(res, `Attendance request failed with status ${res.status}`);
   }
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
@@ -765,17 +662,12 @@ export async function markAttendanceApi(params: {
   date: string;
   status: "Present" | "Absent";
 }): Promise<AttendanceRecord> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/attendance`, {
+  const res = await apiFetch("/attendance", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to mark attendance (${res.status})`);
+    await throwApiError(res, `Failed to mark attendance (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapAttendanceRecord(data);
@@ -785,15 +677,17 @@ function mapPayment(raw: Record<string, unknown>): PaymentRecord {
   const rawMethod = String(raw.paymentMethod ?? "Cash");
   const paymentMethod: PaymentMethod =
     rawMethod === "Cash" ||
-      rawMethod === "Card" ||
-      rawMethod === "UPI" ||
-      rawMethod === "Bank Transfer"
+    rawMethod === "Card" ||
+    rawMethod === "UPI" ||
+    rawMethod === "Bank Transfer"
       ? rawMethod
       : "Cash";
 
   const rawStatus = String(raw.status ?? "Completed");
   const status: PaymentStatus =
-    rawStatus === "Completed" || rawStatus === "Pending" || rawStatus === "Failed"
+    rawStatus === "Completed" ||
+    rawStatus === "Pending" ||
+    rawStatus === "Failed"
       ? rawStatus
       : "Completed";
 
@@ -813,15 +707,9 @@ function mapPayment(raw: Record<string, unknown>): PaymentRecord {
 }
 
 export async function fetchPayments(): Promise<PaymentRecord[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/payments`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/payments", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Payments request failed with status ${res.status}`);
+    await throwApiError(res, `Payments request failed with status ${res.status}`);
   }
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
@@ -831,17 +719,12 @@ export async function fetchPayments(): Promise<PaymentRecord[]> {
 export async function createPaymentApi(
   payment: PaymentFormInput,
 ): Promise<PaymentRecord> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/payments`, {
+  const res = await apiFetch("/payments", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(payment),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create payment (${res.status})`);
+    await throwApiError(res, `Failed to create payment (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapPayment(data);
@@ -850,12 +733,8 @@ export async function createPaymentApi(
 export async function updatePaymentApi(
   payment: PaymentRecord,
 ): Promise<PaymentRecord> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/payments/${payment.id}`, {
+  const res = await apiFetch(`/payments/${payment.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({
       _id: payment.id,
       memberId: payment.memberId,
@@ -868,24 +747,16 @@ export async function updatePaymentApi(
     }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update payment (${res.status})`);
+    await throwApiError(res, `Failed to update payment (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapPayment(data);
 }
 
 export async function deletePaymentApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/payments/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch(`/payments/${id}`, { method: "DELETE" });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete payment (${res.status})`);
+    await throwApiError(res, `Failed to delete payment (${res.status})`);
   }
 }
 
@@ -906,15 +777,9 @@ function mapExpense(raw: Record<string, unknown>): ExpenseRecord {
 }
 
 export async function fetchExpenses(): Promise<ExpenseRecord[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/expenses`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/expenses", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Expenses request failed with status ${res.status}`);
+    await throwApiError(res, `Expenses request failed with status ${res.status}`);
   }
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
@@ -924,17 +789,12 @@ export async function fetchExpenses(): Promise<ExpenseRecord[]> {
 export async function createExpenseApi(
   expense: ExpenseFormInput,
 ): Promise<ExpenseRecord> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/expenses`, {
+  const res = await apiFetch("/expenses", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(expense),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create expense (${res.status})`);
+    await throwApiError(res, `Failed to create expense (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapExpense(data);
@@ -943,12 +803,8 @@ export async function createExpenseApi(
 export async function updateExpenseApi(
   expense: ExpenseRecord,
 ): Promise<ExpenseRecord> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/expenses/${expense.id}`, {
+  const res = await apiFetch(`/expenses/${expense.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({
       _id: expense.id,
       title: expense.title,
@@ -959,24 +815,16 @@ export async function updateExpenseApi(
     }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update expense (${res.status})`);
+    await throwApiError(res, `Failed to update expense (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapExpense(data);
 }
 
 export async function deleteExpenseApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/expenses/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch(`/expenses/${id}`, { method: "DELETE" });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete expense (${res.status})`);
+    await throwApiError(res, `Failed to delete expense (${res.status})`);
   }
 }
 
@@ -984,11 +832,15 @@ function mapInventoryItem(raw: Record<string, unknown>): InventoryItem {
   const parsedQty = Number(raw.quantity ?? 0);
   const parsedPurchase = Number(raw.purchasePrice ?? 0);
   const parsedSelling =
-    raw.sellingPrice !== undefined && raw.sellingPrice !== null && raw.sellingPrice !== ""
+    raw.sellingPrice !== undefined &&
+    raw.sellingPrice !== null &&
+    raw.sellingPrice !== ""
       ? Number(raw.sellingPrice)
       : null;
   const parsedMinStock =
-    raw.minimumStock !== undefined && raw.minimumStock !== null && raw.minimumStock !== ""
+    raw.minimumStock !== undefined &&
+    raw.minimumStock !== null &&
+    raw.minimumStock !== ""
       ? Number(raw.minimumStock)
       : null;
 
@@ -1000,7 +852,9 @@ function mapInventoryItem(raw: Record<string, unknown>): InventoryItem {
     unit: String(raw.unit ?? "Piece"),
     purchasePrice: Number.isFinite(parsedPurchase) ? parsedPurchase : 0,
     sellingPrice:
-      parsedSelling !== null && Number.isFinite(parsedSelling) ? parsedSelling : null,
+      parsedSelling !== null && Number.isFinite(parsedSelling)
+        ? parsedSelling
+        : null,
     supplier: raw.supplier ? String(raw.supplier) : null,
     purchaseDate: raw.purchaseDate ? String(raw.purchaseDate) : null,
     expiryDate: raw.expiryDate ? String(raw.expiryDate) : null,
@@ -1012,15 +866,9 @@ function mapInventoryItem(raw: Record<string, unknown>): InventoryItem {
 }
 
 export async function fetchInventory(): Promise<InventoryItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/inventory`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/inventory", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Inventory request failed with status ${res.status}`);
+    await throwApiError(res, `Inventory request failed with status ${res.status}`);
   }
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
@@ -1030,17 +878,12 @@ export async function fetchInventory(): Promise<InventoryItem[]> {
 export async function createInventoryApi(
   item: InventoryFormInput,
 ): Promise<InventoryItem> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/inventory`, {
+  const res = await apiFetch("/inventory", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(item),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create inventory item (${res.status})`);
+    await throwApiError(res, `Failed to create inventory item (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapInventoryItem(data);
@@ -1049,12 +892,8 @@ export async function createInventoryApi(
 export async function updateInventoryApi(
   item: InventoryItem,
 ): Promise<InventoryItem> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/inventory/${item.id}`, {
+  const res = await apiFetch(`/inventory/${item.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({
       itemName: item.itemName,
       category: item.category,
@@ -1069,24 +908,16 @@ export async function updateInventoryApi(
     }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update inventory item (${res.status})`);
+    await throwApiError(res, `Failed to update inventory item (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapInventoryItem(data);
 }
 
 export async function deleteInventoryApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/inventory/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch(`/inventory/${id}`, { method: "DELETE" });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete inventory item (${res.status})`);
+    await throwApiError(res, `Failed to delete inventory item (${res.status})`);
   }
 }
 
@@ -1094,10 +925,10 @@ function mapEquipment(raw: Record<string, unknown>): Equipment {
   const rawStatus = String(raw.status ?? "Active");
   const status: EquipmentStatus =
     rawStatus === "Active" ||
-      rawStatus === "Under Maintenance" ||
-      rawStatus === "Under Repair" ||
-      rawStatus === "Damaged" ||
-      rawStatus === "Retired"
+    rawStatus === "Under Maintenance" ||
+    rawStatus === "Under Repair" ||
+    rawStatus === "Damaged" ||
+    rawStatus === "Retired"
       ? rawStatus
       : "Active";
   const parsedPrice = Number(raw.purchasePrice ?? 0);
@@ -1119,15 +950,9 @@ function mapEquipment(raw: Record<string, unknown>): Equipment {
 }
 
 export async function fetchEquipment(): Promise<Equipment[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/equipment`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/equipment", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Equipment request failed with status ${res.status}`);
+    await throwApiError(res, `Equipment request failed with status ${res.status}`);
   }
   const data = (await res.json()) as unknown;
   const list = Array.isArray(data) ? data : [];
@@ -1137,17 +962,12 @@ export async function fetchEquipment(): Promise<Equipment[]> {
 export async function createEquipmentApi(
   equipment: EquipmentFormInput,
 ): Promise<Equipment> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/equipment`, {
+  const res = await apiFetch("/equipment", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(equipment),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to create equipment (${res.status})`);
+    await throwApiError(res, `Failed to create equipment (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapEquipment(data);
@@ -1156,12 +976,8 @@ export async function createEquipmentApi(
 export async function updateEquipmentApi(
   equipment: Equipment,
 ): Promise<Equipment> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/equipment/${equipment.id}`, {
+  const res = await apiFetch(`/equipment/${equipment.id}`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({
       machineName: equipment.machineName,
       equipmentType: equipment.equipmentType,
@@ -1177,24 +993,16 @@ export async function updateEquipmentApi(
     }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to update equipment (${res.status})`);
+    await throwApiError(res, `Failed to update equipment (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapEquipment(data);
 }
 
 export async function deleteEquipmentApi(id: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/equipment/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch(`/equipment/${id}`, { method: "DELETE" });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to delete equipment (${res.status})`);
+    await throwApiError(res, `Failed to delete equipment (${res.status})`);
   }
 }
 
@@ -1209,51 +1017,39 @@ function mapSupportMessage(raw: Record<string, unknown>): SupportMessage {
 }
 
 export async function fetchSupportMembers(): Promise<SupportChatMember[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/members/support/users`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/members/support/users", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Support members request failed (${res.status})`);
+    await throwApiError(res, `Support members request failed (${res.status})`);
   }
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data)
     ? data.map((m) => ({
-      id: String(m._id ?? m.id ?? ""),
-      name: String(m.name ?? "Unknown"),
-      email: String(m.email ?? ""),
-      imageUrl: m.imageUrl ? String(m.imageUrl) : null,
-      status: m.status ? String(m.status) : undefined,
-    }))
+        id: String(m._id ?? m.id ?? ""),
+        name: String(m.name ?? "Unknown"),
+        email: String(m.email ?? ""),
+        imageUrl: m.imageUrl ? String(m.imageUrl) : null,
+        status: m.status ? String(m.status) : undefined,
+      }))
     : [];
 }
 
 export async function fetchMemberSupportMessages(
   memberId: string,
 ): Promise<SupportMessage[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/members/support/${memberId}`, {
-    headers: authHeaders(token),
+  const res = await apiFetch(`/members/support/${memberId}`, {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`Failed to fetch member messages (${res.status})`);
+    await throwApiError(res, `Failed to fetch member messages (${res.status})`);
   }
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapSupportMessage) : [];
 }
 
 export async function markMemberSupportRead(memberId: string): Promise<void> {
-  const token = getToken();
-  if (!token || !memberId) return;
-  await fetch(`${env.apiUrl}/members/support/${memberId}/read`, {
+  if (!memberId) return;
+  await apiFetch(`/members/support/${memberId}/read`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({}),
   });
 }
@@ -1262,17 +1058,12 @@ export async function sendMemberSupportMessage(
   memberId: string,
   message: string,
 ): Promise<SupportMessage> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/members/support/${memberId}`, {
+  const res = await apiFetch(`/members/support/${memberId}`, {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ message }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to send message (${res.status})`);
+    await throwApiError(res, `Failed to send message (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapSupportMessage(data);
@@ -1281,15 +1072,11 @@ export async function sendMemberSupportMessage(
 export async function fetchSuperadminMessages(
   suspensionId: string,
 ): Promise<SupportMessage[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/support/suspensions/${suspensionId}`, {
-    headers: authHeaders(token),
+  const res = await apiFetch(`/support/suspensions/${suspensionId}`, {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`Failed to fetch support messages (${res.status})`);
+    await throwApiError(res, `Failed to fetch support messages (${res.status})`);
   }
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapSupportMessage) : [];
@@ -1298,11 +1085,9 @@ export async function fetchSuperadminMessages(
 export async function markSuperadminMessagesRead(
   suspensionId: string,
 ): Promise<void> {
-  const token = getToken();
-  if (!token || !suspensionId) return;
-  await fetch(`${env.apiUrl}/support/suspensions/${suspensionId}/read`, {
+  if (!suspensionId) return;
+  await apiFetch(`/support/suspensions/${suspensionId}/read`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({}),
   });
 }
@@ -1311,17 +1096,12 @@ export async function sendSuperadminMessage(
   suspensionId: string,
   message: string,
 ): Promise<SupportMessage> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/support/suspensions/${suspensionId}`, {
+  const res = await apiFetch(`/support/suspensions/${suspensionId}`, {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ message }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to send support message (${res.status})`);
+    await throwApiError(res, `Failed to send support message (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapSupportMessage(data);
@@ -1337,15 +1117,9 @@ function mapBroadcast(raw: Record<string, unknown>): BroadcastItem {
 }
 
 export async function fetchBroadcasts(): Promise<BroadcastItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/broadcast`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/notifications/broadcast", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Broadcasts request failed (${res.status})`);
+    await throwApiError(res, `Broadcasts request failed (${res.status})`);
   }
   const data = (await res.json()) as Array<Record<string, unknown>>;
   return Array.isArray(data) ? data.map(mapBroadcast) : [];
@@ -1354,15 +1128,11 @@ export async function fetchBroadcasts(): Promise<BroadcastItem[]> {
 export async function fetchBroadcastDetails(
   id: string,
 ): Promise<BroadcastDetails> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/broadcast/${id}`, {
-    headers: authHeaders(token),
+  const res = await apiFetch(`/notifications/broadcast/${id}`, {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`Broadcast details failed (${res.status})`);
+    await throwApiError(res, `Broadcast details failed (${res.status})`);
   }
   const data = (await res.json()) as {
     broadcast?: Record<string, unknown>;
@@ -1372,18 +1142,18 @@ export async function fetchBroadcastDetails(
   const broadcast = mapBroadcast(data.broadcast ?? {});
   const receipts: BroadcastReceipt[] = Array.isArray(data.receipts)
     ? data.receipts.map((r) => {
-      const memObj =
-        (r.member as Record<string, unknown> | null | undefined) ?? {};
-      return {
-        member: {
-          id: String(memObj._id ?? memObj.id ?? ""),
-          name: String(memObj.name ?? "Unknown Member"),
-          imageUrl: memObj.imageUrl ? String(memObj.imageUrl) : null,
-        },
-        isRead: Boolean(r.isRead),
-        readAt: r.readAt ? String(r.readAt) : null,
-      };
-    })
+        const memObj =
+          (r.member as Record<string, unknown> | null | undefined) ?? {};
+        return {
+          member: {
+            id: String(memObj._id ?? memObj.id ?? ""),
+            name: String(memObj.name ?? "Unknown Member"),
+            imageUrl: memObj.imageUrl ? String(memObj.imageUrl) : null,
+          },
+          isRead: Boolean(r.isRead),
+          readAt: r.readAt ? String(r.readAt) : null,
+        };
+      })
     : [];
 
   return { broadcast, receipts };
@@ -1392,17 +1162,12 @@ export async function fetchBroadcastDetails(
 export async function sendBroadcastApi(
   input: SendBroadcastInput,
 ): Promise<BroadcastItem> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/broadcast`, {
+  const res = await apiFetch("/notifications/broadcast", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(input),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Failed to send broadcast (${res.status})`);
+    await throwApiError(res, `Failed to send broadcast (${res.status})`);
   }
   const data = (await res.json()) as {
     broadcast?: Record<string, unknown>;
@@ -1410,32 +1175,15 @@ export async function sendBroadcastApi(
   return mapBroadcast(data.broadcast ?? {});
 }
 
-async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text();
-    if (!text) return fallback;
-    const parsed = JSON.parse(text) as { message?: string };
-    return parsed.message || text;
-  } catch {
-    return fallback;
-  }
-}
-
 export async function updateUserSettingsApi(
   settings: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/settings`, {
+  const res = await apiFetch("/auth/settings", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({ settings }),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to update settings (${res.status})`),
-    );
+    await throwApiError(res, `Failed to update settings (${res.status})`);
   }
   return (await res.json()) as Record<string, unknown>;
 }
@@ -1444,53 +1192,35 @@ export async function updatePasswordApi(
   currentPassword: string,
   newPassword: string,
 ): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/password`, {
+  const res = await apiFetch("/auth/password", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({ currentPassword, newPassword }),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to update password (${res.status})`),
-    );
+    await throwApiError(res, `Failed to update password (${res.status})`);
   }
 }
 
 export async function setup2FAApi(
   method: "app" | "email" = "app",
 ): Promise<{ qrCodeUrl?: string; secret?: string }> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/setup`, {
+  const res = await apiFetch("/auth/2fa/setup", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ method }),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to initialize 2FA (${res.status})`),
-    );
+    await throwApiError(res, `Failed to initialize 2FA (${res.status})`);
   }
   return (await res.json()) as { qrCodeUrl?: string; secret?: string };
 }
 
 export async function verify2FASetupApi(code: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/verify-setup`, {
+  const res = await apiFetch("/auth/2fa/verify-setup", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ code }),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Invalid verification code (${res.status})`),
-    );
+    await throwApiError(res, `Invalid verification code (${res.status})`);
   }
 }
 
@@ -1498,27 +1228,18 @@ export async function disable2FAApi(
   method: "password" | "otp",
   code: string,
 ): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/disable`, {
+  const res = await apiFetch("/auth/2fa/disable", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ method, code }),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to disable 2FA (${res.status})`),
-    );
+    await throwApiError(res, `Failed to disable 2FA (${res.status})`);
   }
 }
 
 export async function fetchVapidPublicKeyApi(): Promise<string> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/vapid-public-key`, {
-    headers: authHeaders(token),
+  const res = await apiFetch("/notifications/vapid-public-key", {
+    cache: "no-store",
   });
   if (!res.ok) {
     throw new Error("Could not fetch VAPID public key");
@@ -1533,44 +1254,56 @@ export async function fetchVapidPublicKeyApi(): Promise<string> {
 export async function subscribePushApi(
   subscription: PushSubscriptionJSON,
 ): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/subscribe`, {
+  const res = await apiFetch("/notifications/subscribe", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ subscription }),
   });
   if (!res.ok) {
-    throw new Error(`Push subscribe failed (${res.status})`);
+    await throwApiError(res, `Push subscribe failed (${res.status})`);
   }
 }
 
 export async function unsubscribePushApi(endpoint: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications/unsubscribe`, {
+  const res = await apiFetch("/notifications/unsubscribe", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ endpoint }),
   });
   if (!res.ok) {
-    throw new Error(`Push unsubscribe failed (${res.status})`);
+    await throwApiError(res, `Push unsubscribe failed (${res.status})`);
+  }
+}
+
+export class AuthSessionError extends Error {
+  status: number;
+  isSuspended: boolean;
+  suspensionId?: string;
+
+  constructor(
+    message: string,
+    options: { status: number; isSuspended?: boolean; suspensionId?: string },
+  ) {
+    super(message);
+    this.status = options.status;
+    this.isSuspended = Boolean(options.isSuspended);
+    this.suspensionId = options.suspensionId;
   }
 }
 
 export async function fetchCurrentUserStrict(): Promise<UserData> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/me`, {
-    headers: authHeaders(token),
-    cache: "no-store",
-  });
+  const res = await apiFetch("/auth/me", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Profile request failed (${res.status})`),
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      isSuspended?: boolean;
+      suspensionId?: string;
+    };
+    throw new AuthSessionError(
+      body.message ?? `Profile request failed (${res.status})`,
+      {
+        status: res.status,
+        isSuspended: body.isSuspended,
+        suspensionId: body.suspensionId,
+      },
     );
   }
   return (await res.json()) as UserData;
@@ -1583,80 +1316,55 @@ export async function updateProfileApi(payload: {
   address?: string;
   contactPhone?: string;
 }): Promise<UserData> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/profile`, {
+  const res = await apiFetch("/auth/profile", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to update profile (${res.status})`),
-    );
+    await throwApiError(res, `Failed to update profile (${res.status})`);
   }
   return (await res.json()) as UserData;
 }
 
 export async function uploadProfileImageApi(file: File): Promise<string> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const form = new FormData();
   form.append("profileImage", file);
 
-  const res = await fetch(`${env.apiUrl}/auth/profile-image`, {
+  const res = await apiFetch("/auth/profile-image", {
     method: "PUT",
-    headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to upload avatar (${res.status})`),
-    );
+    await throwApiError(res, `Failed to upload avatar (${res.status})`);
   }
   const data = (await res.json()) as { profileImage?: string };
   return data.profileImage ?? "";
 }
 
 export async function deleteProfileImageApi(): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/profile-image`, {
-    method: "DELETE",
-    headers: authHeaders(token),
-  });
+  const res = await apiFetch("/auth/profile-image", { method: "DELETE" });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to remove avatar (${res.status})`),
-    );
+    await throwApiError(res, `Failed to remove avatar (${res.status})`);
   }
 }
 
 export async function uploadGymLogoApi(file: File): Promise<string> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const form = new FormData();
   form.append("logo", file);
 
-  const res = await fetch(`${env.apiUrl}/auth/gym-logo`, {
+  const res = await apiFetch("/auth/gym-logo", {
     method: "PUT",
-    headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to upload gym logo (${res.status})`),
-    );
+    await throwApiError(res, `Failed to upload gym logo (${res.status})`);
   }
   const data = (await res.json()) as { logo?: string };
   return data.logo ?? "";
 }
 
 export interface LoginResponse {
+  authenticated?: boolean;
   token?: string;
   userId?: string;
   method?: string;
@@ -1672,9 +1380,8 @@ export async function loginApi(
   email: string,
   password: string,
 ): Promise<LoginResponse> {
-  const res = await fetch(`${env.apiUrl}/auth/login`, {
+  const res = await apiFetch("/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
 
@@ -1698,9 +1405,8 @@ export async function verify2FALoginApi(
   userId: string,
   code: string,
 ): Promise<LoginResponse> {
-  const res = await fetch(`${env.apiUrl}/auth/verify-2fa`, {
+  const res = await apiFetch("/auth/verify-2fa", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ userId, code }),
   });
 
@@ -1720,9 +1426,8 @@ export async function verify2FALoginApi(
 }
 
 export async function sendFallback2FAApi(userId: string): Promise<string> {
-  const res = await fetch(`${env.apiUrl}/auth/send-fallback-2fa`, {
+  const res = await apiFetch("/auth/send-fallback-2fa", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ userId }),
   });
   const data = (await res.json().catch(() => ({}))) as { message?: string };
@@ -1733,9 +1438,8 @@ export async function sendFallback2FAApi(userId: string): Promise<string> {
 }
 
 export async function forgotPasswordApi(email: string): Promise<string> {
-  const res = await fetch(`${env.apiUrl}/auth/forgot-password`, {
+  const res = await apiFetch("/auth/forgot-password", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
   });
   const data = (await res.json().catch(() => ({}))) as { message?: string };
@@ -1750,9 +1454,8 @@ export async function resetPasswordApi(
   code: string,
   newPassword: string,
 ): Promise<string> {
-  const res = await fetch(`${env.apiUrl}/auth/reset-password`, {
+  const res = await apiFetch("/auth/reset-password", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, code, newPassword }),
   });
   const data = (await res.json().catch(() => ({}))) as { message?: string };
@@ -1763,6 +1466,7 @@ export async function resetPasswordApi(
 }
 
 export interface VerifyEmailResponse {
+  authenticated?: boolean;
   _id?: string;
   name?: string;
   email?: string;
@@ -1776,9 +1480,8 @@ export async function verifyEmailApi(
   userId: string,
   code: string,
 ): Promise<VerifyEmailResponse> {
-  const res = await fetch(`${env.apiUrl}/auth/verify-email`, {
+  const res = await apiFetch("/auth/verify-email", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ userId, code }),
   });
   const data = (await res.json().catch(() => ({}))) as VerifyEmailResponse;
@@ -1788,11 +1491,15 @@ export async function verifyEmailApi(
   return data;
 }
 
+export async function logoutApi(): Promise<void> {
+  await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
+}
+
 export async function fetchPublicSuspensionMessages(
   suspensionId: string,
 ): Promise<SupportMessage[]> {
-  const res = await fetch(
-    `${env.apiUrl}/support/suspensions/public/${encodeURIComponent(suspensionId)}`,
+  const res = await apiFetch(
+    `/support/suspensions/public/${encodeURIComponent(suspensionId)}`,
     { cache: "no-store" },
   );
   if (!res.ok) {
@@ -1808,11 +1515,10 @@ export async function sendPublicSuspensionMessage(
   suspensionId: string,
   message: string,
 ): Promise<SupportMessage> {
-  const res = await fetch(
-    `${env.apiUrl}/support/suspensions/public/${encodeURIComponent(suspensionId)}`,
+  const res = await apiFetch(
+    `/support/suspensions/public/${encodeURIComponent(suspensionId)}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message }),
     },
   );
@@ -1831,6 +1537,7 @@ export async function sendPublicSuspensionMessage(
 }
 
 export interface SignupResponse {
+  authenticated?: boolean;
   requiresEmailVerification?: boolean;
   userId?: string;
   token?: string;
@@ -1851,7 +1558,7 @@ export async function signupApi(params: {
     form.append("profileImage", params.profileImage);
   }
 
-  const res = await fetch(`${env.apiUrl}/auth/signup`, {
+  const res = await apiFetch("/auth/signup", {
     method: "POST",
     body: form,
   });
@@ -1869,11 +1576,6 @@ export async function setupGymApi(params: {
   contactPhone: string;
   logo?: File | null;
 }): Promise<Record<string, unknown>> {
-  const token = getToken();
-  if (!token) {
-    throw new Error("You are not logged in. Please sign in to continue.");
-  }
-
   const form = new FormData();
   form.append("name", params.name);
   form.append("address", params.address);
@@ -1882,16 +1584,13 @@ export async function setupGymApi(params: {
     form.append("logo", params.logo);
   }
 
-  const res = await fetch(`${env.apiUrl}/gyms/setup`, {
+  const res = await apiFetch("/gyms/setup", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
 
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to setup gym (${res.status})`),
-    );
+    await throwApiError(res, `Failed to setup gym (${res.status})`);
   }
 
   return (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1902,22 +1601,75 @@ export async function subscribePlanApi(params: {
   isTrialActive?: boolean;
   billingCycle?: string;
 }): Promise<Record<string, unknown>> {
-  const token = getToken();
-  if (!token) {
-    throw new Error("You are not logged in. Please sign in to continue.");
-  }
-
-  const res = await fetch(`${env.apiUrl}/gyms/subscribe`, {
+  const res = await apiFetch("/gyms/subscribe", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(params),
   });
 
   if (!res.ok) {
-    throw new Error(
-      await extractErrorMessage(res, `Failed to activate plan (${res.status})`),
-    );
+    await throwApiError(res, `Failed to activate plan (${res.status})`);
   }
 
   return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+export async function googleLoginApi(payload: {
+  name: string;
+  email: string;
+  profileImage?: string;
+  googleId: string;
+}): Promise<LoginResponse> {
+  const res = await apiFetch("/auth/google-login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as LoginResponse;
+  if (!res.ok) {
+    if (res.status === 403 && data.isSuspended) {
+      return {
+        isSuspended: true,
+        suspensionId: data.suspensionId,
+        message: data.message || "Your account is currently suspended.",
+      };
+    }
+    throw new Error(
+      data.message || `Google authentication failed (${res.status})`,
+    );
+  }
+  return data;
+}
+
+export interface ActiveSessionItem {
+  id: string;
+  userAgent: string;
+  ipAddress: string;
+  lastActive: string | null;
+}
+
+export async function fetchActiveSessionsApi(): Promise<ActiveSessionItem[]> {
+  const res = await apiFetch("/auth/sessions", { cache: "no-store" });
+  if (!res.ok) {
+    await throwApiError(res, `Failed to fetch sessions (${res.status})`);
+  }
+  const data = (await res.json().catch(() => [])) as Array<
+    Record<string, unknown>
+  >;
+  if (!Array.isArray(data)) return [];
+  return data.map((s) => ({
+    id: String(s._id ?? s.id ?? ""),
+    userAgent: String(s.userAgent ?? "Unknown Device"),
+    ipAddress: String(s.ipAddress ?? "Unknown IP"),
+    lastActive: typeof s.lastActive === "string" ? s.lastActive : null,
+  }));
+}
+
+export async function revokeSessionApi(sessionId: string): Promise<void> {
+  const res = await apiFetch(
+    `/auth/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    await throwApiError(res, `Failed to revoke session (${res.status})`);
+  }
 }

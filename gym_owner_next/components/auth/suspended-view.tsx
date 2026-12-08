@@ -11,8 +11,13 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, LogOut, Send } from "lucide-react";
 import {
   fetchPublicSuspensionMessages,
+  logoutApi,
   sendPublicSuspensionMessage,
 } from "@/lib/api";
+import {
+  joinSuspensionSocketRoom,
+  subscribeGymSocketEvent,
+} from "@/lib/socket";
 import type { SupportMessage } from "@/types/support";
 
 interface SuspendedViewProps {
@@ -78,12 +83,22 @@ export function SuspendedView({ suspensionId = "" }: SuspendedViewProps) {
     };
 
     void run(false);
+    joinSuspensionSocketRoom(trimmedId);
+    const unsub = subscribeGymSocketEvent((name) => {
+      if (!active) return;
+      if (name === "new_suspension_message") {
+        void run(true);
+      } else if (name === "account_reactivated") {
+        setIsReactivated(true);
+      }
+    });
     const interval = window.setInterval(() => {
       void run(true);
     }, 4000);
 
     return () => {
       active = false;
+      unsub();
       window.clearInterval(interval);
     };
   }, [loadMessages, trimmedId]);
@@ -92,7 +107,8 @@ export function SuspendedView({ suspensionId = "" }: SuspendedViewProps) {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  const handleExitToLogin = () => {
+  const handleExitToLogin = async () => {
+    await logoutApi();
     window.localStorage.removeItem("token");
     router.push("/login");
   };

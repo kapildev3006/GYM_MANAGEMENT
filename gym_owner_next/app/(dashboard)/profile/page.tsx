@@ -99,20 +99,18 @@ export default function ProfilePage() {
 
   const loadProfile = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setUserData(PREVIEW_PROFILE_DATA);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const data = await fetchCurrentUserStrict();
       setUserData(data);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load profile";
-      setErrorMessage(msg);
+      setErrorMessage(
+        err instanceof Error && (msg === "NO_TOKEN" || msg.includes("401"))
+          ? null
+          : msg,
+      );
       setUserData(PREVIEW_PROFILE_DATA);
       setIsPreviewMode(true);
     } finally {

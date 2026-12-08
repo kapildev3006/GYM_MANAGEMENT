@@ -2,6 +2,7 @@ import { Response } from 'express';
 import Plan from '../models/Plan.model';
 import Gym from '../models/Gym.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
+import { stripTenantFields } from '../utils/tenant';
 
 const getGymId = async (userId: string) => {
   const gym = await Gym.findOne({ ownerId: userId });
@@ -30,8 +31,8 @@ export const addPlan = async (req: AuthRequest, res: Response): Promise<void> =>
     const gymId = await getGymId(req.user._id);
     
     const plan = await Plan.create({
+      ...stripTenantFields(req.body),
       gymId,
-      ...req.body
     });
 
     res.status(201).json(plan);
@@ -53,7 +54,11 @@ export const updatePlan = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    const updatedPlan = await Plan.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updatedPlan = await Plan.findOneAndUpdate(
+      { _id: req.params.id as string, gymId },
+      stripTenantFields(req.body),
+      { new: true }
+    );
     res.json(updatedPlan);
   } catch (error: any) {
     res.status(500).json({ message: error.message });

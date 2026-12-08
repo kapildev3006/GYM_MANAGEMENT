@@ -2,6 +2,7 @@ import { Response } from 'express';
 import Inventory from '../models/Inventory.model';
 import Gym from '../models/Gym.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
+import { stripTenantFields } from '../utils/tenant';
 
 // Helper to get gym ID for the current user
 const getGymId = async (userId: string) => {
@@ -14,7 +15,7 @@ export const createInventory = async (req: AuthRequest, res: Response): Promise<
   try {
     const gymId = await getGymId(req.user._id);
 
-    const newInventory = new Inventory({ ...req.body, gymId });
+    const newInventory = new Inventory({ ...stripTenantFields(req.body), gymId });
     await newInventory.save();
     res.status(201).json(newInventory);
   } catch (error: any) {
@@ -40,7 +41,7 @@ export const updateInventory = async (req: AuthRequest, res: Response): Promise<
 
     const updatedInventory = await Inventory.findOneAndUpdate(
       { _id: id, gymId } as any,
-      req.body,
+      stripTenantFields(req.body),
       { new: true, runValidators: true }
     );
 

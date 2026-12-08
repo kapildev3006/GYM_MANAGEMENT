@@ -75,18 +75,6 @@ export default function AttendancePage() {
 
   const loadAll = useCallback(async (dateKey: string) => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setMembers(PREVIEW_MEMBERS);
-        setStaffList(PREVIEW_STAFF_LIST);
-        setTrainers(PREVIEW_TRAINERS_LIST);
-        setPlans(PREVIEW_PLANS_LIST);
-        setRecords(buildPreviewAttendanceForDate(dateKey));
-        setPreviewStore({ [dateKey]: buildPreviewAttendanceForDate(dateKey) });
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [mList, sList, tList, pList, attList] = await Promise.all([
         fetchMembers(),
         fetchStaff(),
@@ -100,10 +88,11 @@ export default function AttendancePage() {
       setPlans(pList);
       setRecords(attList);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load attendance";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setMembers(PREVIEW_MEMBERS);
       setStaffList(PREVIEW_STAFF_LIST);
       setTrainers(PREVIEW_TRAINERS_LIST);

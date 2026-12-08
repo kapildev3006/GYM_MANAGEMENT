@@ -67,16 +67,6 @@ export default function BroadcastsPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        const preview = buildPreviewBroadcastsData();
-        setBroadcasts(preview.list);
-        setPreviewDetailsMap(preview.detailsMap);
-        setMembers(PREVIEW_MEMBERS);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [bList, mList] = await Promise.all([
         fetchBroadcasts(),
         fetchMembers(),
@@ -84,10 +74,11 @@ export default function BroadcastsPage() {
       setBroadcasts(bList);
       setMembers(mList);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load broadcasts";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       const preview = buildPreviewBroadcastsData();
       setBroadcasts(preview.list);
       setPreviewDetailsMap(preview.detailsMap);

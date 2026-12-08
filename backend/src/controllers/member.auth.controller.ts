@@ -141,7 +141,7 @@ export const getPlans = async (req: MemberAuthRequest, res: Response) => {
 export const purchasePlan = async (req: MemberAuthRequest, res: Response) => {
   try {
     const { planId } = req.body;
-    const plan = await Plan.findById(planId);
+    const plan = await Plan.findOne({ _id: planId, gymId: req.member.gymId });
 
     if (!plan) {
       return res.status(404).json({ message: 'Plan not found' });

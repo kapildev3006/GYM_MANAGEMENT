@@ -68,20 +68,14 @@ function InventoryPageContent() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setItems(buildPreviewInventory());
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchInventory();
       setItems(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load inventory";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setItems(buildPreviewInventory());
       setIsPreviewMode(true);
     } finally {

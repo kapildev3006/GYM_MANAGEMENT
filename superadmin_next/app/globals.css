@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #F8F9FA;
+  --surface: #FFFFFF;
+  --foreground: #111827;
+  --muted: #6B7280;
+  --border: #E5E7EB;
+  --brand-amber: #F59E0B;
+  --brand-sidebar: #161616;
+}
+
+.dark {
+  --background: #111111;
+  --surface: #1C1C1E;
+  --foreground: #F9FAFB;
+  --muted: #9CA3AF;
+  --border: #2E2E32;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --font-sans: var(--font-inter);
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sticky-slide-down {
+  from {
+    opacity: 0.7;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sticky-header-reveal {
+  animation: sticky-slide-down 160ms ease-out;
+}

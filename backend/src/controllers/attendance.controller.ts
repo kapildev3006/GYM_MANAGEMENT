@@ -2,7 +2,16 @@ import { Response } from 'express';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import CheckIn from '../models/CheckIn.model';
 import Gym from '../models/Gym.model';
+import Member from '../models/Member.model';
+import Trainer from '../models/Trainer.model';
+import Staff from '../models/Staff.model';
 import { getIO } from '../services/socket';
+
+const ATTENDANCE_MODELS = {
+  Member,
+  Trainer,
+  Staff,
+} as const;
 
 const getGymId = async (userId: string) => {
   const gym = await Gym.findOne({ ownerId: userId });
@@ -42,6 +51,16 @@ export const markAttendance = async (req: AuthRequest, res: Response) => {
 
     if (!personId || !role || !date || !status) {
       return res.status(400).json({ message: 'Missing required fields' });
+    }
+
+    const TargetModel = ATTENDANCE_MODELS[role as keyof typeof ATTENDANCE_MODELS];
+    if (!TargetModel) {
+      return res.status(400).json({ message: 'Invalid attendance role' });
+    }
+
+    const person = await (TargetModel as any).findOne({ _id: personId, gymId }).select('_id');
+    if (!person) {
+      return res.status(404).json({ message: `${role} not found in this gym` });
     }
 
     const queryDate = new Date(date);

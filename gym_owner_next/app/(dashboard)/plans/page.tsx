@@ -43,19 +43,13 @@ function PlansPageContent() {
 
   const loadPlans = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setPlans(PREVIEW_PLANS_LIST);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const list = await fetchPlans();
       setPlans(list);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load plans";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setPlans(PREVIEW_PLANS_LIST);
       setIsPreviewMode(true);
     } finally {

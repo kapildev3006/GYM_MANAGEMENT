@@ -39,15 +39,6 @@ export default function ReportsPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setPayments(buildPreviewPayments());
-        setExpenses(buildPreviewExpenses());
-        setMembers(PREVIEW_MEMBERS);
-        setIsPreviewMode(true);
-        return;
-      }
-
       const [pList, eList, mList] = await Promise.all([
         fetchPayments(),
         fetchExpenses(),
@@ -57,10 +48,11 @@ export default function ReportsPage() {
       setExpenses(eList);
       setMembers(mList);
       setIsPreviewMode(false);
+      setErrorMessage(null);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to load reports data";
-      setErrorMessage(msg);
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setPayments(buildPreviewPayments());
       setExpenses(buildPreviewExpenses());
       setMembers(PREVIEW_MEMBERS);

@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import Payment from '../models/Payment.model';
+import Member from '../models/Member.model';
 import Gym from '../models/Gym.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
 
@@ -38,6 +39,14 @@ export const createPayment = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     const { memberId, amount, currency, date, paymentMethod, status, description } = req.body;
+
+    if (memberId) {
+      const member = await Member.findOne({ _id: memberId, gymId }).select('_id');
+      if (!member) {
+        res.status(404).json({ message: 'Member not found in this gym' });
+        return;
+      }
+    }
 
     const newPayment = new Payment({
       gymId,
