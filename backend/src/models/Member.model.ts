@@ -18,6 +18,7 @@ export interface IMember extends Document {
   password?: string;
   isFirstLogin: boolean;
   resetPasswordOtp?: string;
+  resetPasswordToken?: string;
   resetPasswordExpires?: Date;
   pushSubscriptions?: any[];
   createdAt: Date;
@@ -43,6 +44,7 @@ const MemberSchema: Schema = new Schema(
     password: { type: String },
     isFirstLogin: { type: Boolean, default: true },
     resetPasswordOtp: { type: String },
+    resetPasswordToken: { type: String },
     resetPasswordExpires: { type: Date },
     pushSubscriptions: { type: [Schema.Types.Mixed], default: [] },
   },

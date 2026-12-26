@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   Activity,
   AlertOctagon,
@@ -11,13 +10,13 @@ import {
   Flame,
   HeartPulse,
   MapPin,
-  MoreVertical,
   Pencil,
   Settings,
   Trash2,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
 import type {
   Equipment,
   EquipmentStatus,
@@ -159,56 +158,27 @@ function StatusBadge({ status }: { status: EquipmentStatus }) {
 
 function ActionMenu({
   item,
-  openId,
-  setOpenId,
   onEdit,
   onDelete,
 }: {
   item: Equipment;
-  openId: string | null;
-  setOpenId: (id: string | null) => void;
   onEdit: (item: Equipment) => void;
   onDelete: (item: Equipment) => void;
 }) {
-  const isOpen = openId === item.id;
   return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label={`Actions for ${item.machineName}`}
-        onClick={() => setOpenId(isOpen ? null : item.id)}
-        className="rounded-lg p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--foreground)]/10 hover:text-[var(--foreground)]"
-      >
-        <MoreVertical className="h-[18px] w-[18px]" />
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-36 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onEdit(item);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--foreground)]/5"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            <span>Edit</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onDelete(item);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete</span>
-          </button>
-        </div>
-      )}
-    </div>
+    <RowActionMenu
+      ariaLabel={`Actions for ${item.machineName}`}
+      widthClass="w-36"
+      actions={[
+        { label: "Edit", icon: Pencil, onClick: () => onEdit(item) },
+        {
+          label: "Delete",
+          icon: Trash2,
+          destructive: true,
+          onClick: () => onDelete(item),
+        },
+      ]}
+    />
   );
 }
 
@@ -223,8 +193,6 @@ export function EquipmentList({
   onEdit: (item: Equipment) => void;
   onDelete: (item: Equipment) => void;
 }) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   if (items.length === 0) {
     return (
       <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/50 text-sm text-[var(--muted)]">
@@ -236,8 +204,8 @@ export function EquipmentList({
   return (
     <>
       {/* Desktop Table */}
-      <div className="hidden overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
-        <div className="min-w-[800px] divide-y divide-[var(--border)]/60">
+      <div className="hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
+        <div className="divide-y divide-[var(--border)]/60">
           {items.map((item) => {
             const Icon = getTypeIcon(item.equipmentType);
             const isHighlighted = highlightId === item.id;
@@ -245,7 +213,7 @@ export function EquipmentList({
             return (
               <div
                 key={item.id}
-                className={`grid grid-cols-[56px_minmax(200px,2fr)_minmax(120px,1fr)_minmax(120px,1fr)_minmax(140px,1fr)_40px] items-center gap-4 p-4 transition-colors ${
+                className={`grid grid-cols-[56px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(140px,1fr)_40px] items-center gap-4 p-4 transition-colors ${
                   isHighlighted
                     ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
                     : ""
@@ -285,8 +253,6 @@ export function EquipmentList({
 
                 <ActionMenu
                   item={item}
-                  openId={openMenuId}
-                  setOpenId={setOpenMenuId}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -320,8 +286,6 @@ export function EquipmentList({
                 </div>
                 <ActionMenu
                   item={item}
-                  openId={openMenuId}
-                  setOpenId={setOpenMenuId}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />

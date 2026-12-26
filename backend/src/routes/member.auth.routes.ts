@@ -8,6 +8,7 @@ import {
   purchasePlan,
   forgotPassword,
   verifyOtpAndResetPassword,
+  renderResetPasswordPage,
 } from '../controllers/member.auth.controller';
 import {
   getNotifications,
@@ -29,6 +30,7 @@ const router = express.Router();
 router.post('/login', login);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', verifyOtpAndResetPassword);
+router.get('/reset-password-page', renderResetPasswordPage);
 router.post('/change-password', protectMember as any, changePassword as any);
 router.get('/profile', protectMember as any, getProfile as any);
 router.get('/attendance', protectMember as any, getAttendance as any);

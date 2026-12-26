@@ -24,6 +24,10 @@ import {
   PREVIEW_PLANS,
   PREVIEW_TRAINERS,
 } from "@/lib/preview-members";
+import {
+  StickyHeaderBar,
+  StickyScrollPage,
+} from "@/components/layout/sticky-page-header";
 import { MemberFormModal } from "@/components/members/member-form-modal";
 import {
   FullMemberImageModal,
@@ -234,7 +238,7 @@ export function MembersClient({
   };
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <StickyScrollPage className="shrink-0 p-6">
       {isPreviewMode && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
           <span>
@@ -253,101 +257,101 @@ export function MembersClient({
         </div>
       )}
 
-      {/* Title */}
-      <div>
-        <h1 className="text-[24px] font-bold text-[var(--foreground)]">
-          Members
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Manage your gym members
-        </p>
-      </div>
-
-      {/* Controls Bar */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Mobile Search Button */}
-          <button
-            type="button"
-            aria-label="Search members"
-            onClick={() => setMobileSearchOpen(true)}
-            className="flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] lg:hidden"
-          >
-            <Search className="h-5 w-5" />
-          </button>
-
-          {/* Desktop Search Input */}
-          <div className="hidden h-12 w-[300px] items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 lg:flex">
-            <Search className="mr-2.5 h-5 w-5 text-[var(--muted)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search members..."
-              className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none"
-            />
-          </div>
-
-          {/* Status Filter Dropdown */}
-          <div className="relative flex h-12 items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="appearance-none bg-[var(--surface)] pr-6 text-sm text-[var(--foreground)] focus:outline-none"
-            >
-              {STATUS_FILTERS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[var(--muted)]" />
-          </div>
+      <StickyHeaderBar className="space-y-5">
+        {/* Title */}
+        <div>
+          <h1 className="text-[24px] font-bold text-[var(--foreground)]">
+            Members
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Manage your gym members
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          {/* List / Grid Toggle */}
-          <div className="hidden h-12 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:flex">
+        {/* Controls Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            {/* Mobile Search Button */}
             <button
               type="button"
-              aria-label="List view"
-              onClick={() => handleToggleView(true)}
-              className={`flex h-12 w-12 items-center justify-center transition-colors ${
-                isListView
-                  ? "bg-slate-800/10 text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
-                  : "text-[var(--muted)]"
-              }`}
+              aria-label="Search members"
+              onClick={() => setMobileSearchOpen(true)}
+              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] lg:hidden"
             >
-              <List className="h-5 w-5" />
+              <Search className="h-5 w-5" />
             </button>
-            <button
-              type="button"
-              aria-label="Grid view"
-              onClick={() => handleToggleView(false)}
-              className={`flex h-12 w-12 items-center justify-center border-l border-[var(--border)] transition-colors ${
-                !isListView
-                  ? "bg-slate-800/10 text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
-                  : "text-[var(--muted)]"
-              }`}
-            >
-              <LayoutGrid className="h-5 w-5" />
-            </button>
+
+            {/* Desktop Search Input */}
+            <div className="hidden h-12 w-[300px] items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 lg:flex">
+              <Search className="mr-2.5 h-5 w-5 text-[var(--muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search members..."
+                className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none"
+              />
+            </div>
+
+            {/* Status Filter Dropdown */}
+            <div className="relative flex h-12 items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="appearance-none bg-[var(--surface)] pr-6 text-sm text-[var(--foreground)] focus:outline-none"
+              >
+                {STATUS_FILTERS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[var(--muted)]" />
+            </div>
           </div>
 
-          {/* Add Member Button */}
-          <button
-            type="button"
-            onClick={() => setFormModalState({ open: true, member: null })}
-            className="inline-flex h-12 items-center gap-2 rounded-xl bg-slate-800 px-6 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#CFFF50] dark:text-black"
-          >
-            <Plus className="h-[18px] w-[18px]" />
-            <span>Add Member</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-4">
+            {/* List / Grid Toggle */}
+            <div className="hidden h-12 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:flex">
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => handleToggleView(true)}
+                className={`flex h-12 w-12 items-center justify-center transition-colors ${isListView
+                  ? "bg-slate-800/10 text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
+                  : "text-[var(--muted)]"
+                  }`}
+              >
+                <List className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => handleToggleView(false)}
+                className={`flex h-12 w-12 items-center justify-center border-l border-[var(--border)] transition-colors ${!isListView
+                  ? "bg-slate-800/10 text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
+                  : "text-[var(--muted)]"
+                  }`}
+              >
+                <LayoutGrid className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Add Member Button */}
+            <button
+              type="button"
+              onClick={() => setFormModalState({ open: true, member: null })}
+              className="inline-flex h-12 items-center gap-2 rounded-xl bg-slate-800 px-6 text-sm font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#CFFF50] dark:text-black"
+            >
+              <Plus className="h-[18px] w-[18px]" />
+              <span>Add Member</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </StickyHeaderBar>
 
       {/* Content */}
-      <div className="mt-6 flex-1">
+      <div className="mt-3">
         {loading ? (
           <div className="flex h-64 items-center justify-center">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-slate-800 dark:border-gray-700 dark:border-t-[#CFFF50]" />
@@ -471,17 +475,16 @@ export function MembersClient({
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed right-6 bottom-6 z-[70] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${
-            toast.tone === "success"
-              ? "bg-green-600"
-              : toast.tone === "warning"
-                ? "bg-orange-500"
-                : "bg-red-600"
-          }`}
+          className={`fixed right-6 bottom-6 z-[70] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${toast.tone === "success"
+            ? "bg-green-600"
+            : toast.tone === "warning"
+              ? "bg-orange-500"
+              : "bg-red-600"
+            }`}
         >
           {toast.message}
         </div>
       )}
-    </div>
+    </StickyScrollPage>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Edit2, Star, Trash2 } from "lucide-react";
+import { StickyTableHeader } from "@/components/layout/sticky-page-header";
 import {
   SpecializationBadge,
   getSpecializationStyle,
@@ -23,101 +24,97 @@ export function TrainerListTable({
   onDeleteTrainer,
 }: TrainerViewProps) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-      <div className="overflow-x-auto">
-        <div className="min-w-[680px]">
-          <div className="flex items-center border-b border-[var(--border)] px-6 py-4 text-[12px] font-bold text-[var(--muted)]">
-            <div className="flex-[2]">NAME</div>
-            <div className="flex-[2]">SPECIALIZATION</div>
-            <div className="flex-[2]">EXPERIENCE &amp; RATING</div>
-            <div className="flex-[3]">CONTACT</div>
-          </div>
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+      <StickyTableHeader className="flex items-center rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]/95 px-6 py-4 text-[12px] font-bold text-[var(--muted)] backdrop-blur-sm">
+        <div className="min-w-0 flex-[2] pr-3">NAME</div>
+        <div className="min-w-0 flex-[2] pr-3">SPECIALIZATION</div>
+        <div className="min-w-0 flex-[2] pr-3">EXPERIENCE &amp; RATING</div>
+        <div className="min-w-0 flex-[3]">CONTACT</div>
+      </StickyTableHeader>
 
-          <div className="divide-y divide-[var(--border)]">
-            {trainers.map((trainer) => {
-              const resolvedPhoto = resolveMediaUrl(trainer.imageUrl);
-              return (
-                <div
-                  key={trainer.id}
-                  onClick={() => onSelectTrainer(trainer)}
-                  className="flex cursor-pointer items-center px-6 py-4 transition-transform duration-150 hover:scale-[1.01] hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
-                >
-                  {/* Name & Avatar */}
-                  <div className="flex min-w-0 flex-[2] items-center gap-3 pr-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-800/10 font-bold text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]">
-                      {resolvedPhoto ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={resolvedPhoto}
-                          alt={trainer.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        (trainer.name[0] || "?").toUpperCase()
-                      )}
-                    </div>
-                    <span className="truncate font-bold text-[var(--foreground)]">
-                      {trainer.name}
-                    </span>
-                  </div>
-
-                  {/* Specialization */}
-                  <div className="flex-[2] pr-3">
-                    <SpecializationBadge specialization={trainer.specialization} />
-                  </div>
-
-                  {/* Experience & Rating */}
-                  <div className="flex-[2] pr-3">
-                    <div className="truncate text-sm text-[var(--foreground)]">
-                      {trainer.experienceYears} Years Exp.
-                    </div>
-                    <div className="mt-1 flex items-center gap-1 text-xs">
-                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                      <span>{trainer.rating.toFixed(1)}</span>
-                    </div>
-                  </div>
-
-                  {/* Contact & Actions */}
-                  <div
-                    className="flex min-w-0 flex-[3] items-center justify-between gap-2"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="min-w-0 flex-1">
-                      {trainer.phone && (
-                        <div className="truncate text-[13px] text-[var(--foreground)]">
-                          {trainer.phone}
-                        </div>
-                      )}
-                      {trainer.email && (
-                        <div className="truncate text-[12px] text-[var(--muted)]">
-                          {trainer.email}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        title="Edit"
-                        onClick={() => onEditTrainer(trainer)}
-                        className="rounded-lg p-2 text-slate-800 hover:bg-black/5 dark:text-[#CFFF50] dark:hover:bg-white/5"
-                      >
-                        <Edit2 className="h-[18px] w-[18px]" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete"
-                        onClick={() => onDeleteTrainer(trainer.id)}
-                        className="rounded-lg p-2 text-red-500 hover:bg-red-500/10"
-                      >
-                        <Trash2 className="h-[18px] w-[18px]" />
-                      </button>
-                    </div>
-                  </div>
+      <div className="divide-y divide-[var(--border)] rounded-b-2xl">
+        {trainers.map((trainer) => {
+          const resolvedPhoto = resolveMediaUrl(trainer.imageUrl);
+          return (
+            <div
+              key={trainer.id}
+              onClick={() => onSelectTrainer(trainer)}
+              className="flex cursor-pointer items-center px-6 py-4 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+            >
+              {/* Name & Avatar */}
+              <div className="flex min-w-0 flex-[2] items-center gap-3 pr-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-800/10 font-bold text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]">
+                  {resolvedPhoto ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={resolvedPhoto}
+                      alt={trainer.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    (trainer.name[0] || "?").toUpperCase()
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        </div>
+                <span className="truncate font-bold text-[var(--foreground)]">
+                  {trainer.name}
+                </span>
+              </div>
+
+              {/* Specialization */}
+              <div className="min-w-0 flex-[2] pr-3">
+                <SpecializationBadge specialization={trainer.specialization} />
+              </div>
+
+              {/* Experience & Rating */}
+              <div className="min-w-0 flex-[2] pr-3">
+                <div className="truncate text-sm text-[var(--foreground)]">
+                  {trainer.experienceYears} Years Exp.
+                </div>
+                <div className="mt-1 flex items-center gap-1 text-xs">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  <span>{trainer.rating.toFixed(1)}</span>
+                </div>
+              </div>
+
+              {/* Contact & Actions */}
+              <div
+                className="flex min-w-0 flex-[3] items-center justify-between gap-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="min-w-0 flex-1">
+                  {trainer.phone && (
+                    <div className="truncate text-[13px] text-[var(--foreground)]">
+                      {trainer.phone}
+                    </div>
+                  )}
+                  {trainer.email && (
+                    <div className="truncate text-[12px] text-[var(--muted)]">
+                      {trainer.email}
+                    </div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    title="Edit"
+                    onClick={() => onEditTrainer(trainer)}
+                    className="rounded-lg p-2 text-slate-800 hover:bg-black/5 dark:text-[#CFFF50] dark:hover:bg-white/5"
+                  >
+                    <Edit2 className="h-[18px] w-[18px]" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete"
+                    onClick={() => onDeleteTrainer(trainer.id)}
+                    className="rounded-lg p-2 text-red-500 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-[18px] w-[18px]" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

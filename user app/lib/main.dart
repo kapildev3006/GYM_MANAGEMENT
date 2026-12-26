@@ -22,6 +22,7 @@ class GymUserApp extends ConsumerWidget {
 
     return MaterialApp.router(
       title: 'Gym Member App',
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,

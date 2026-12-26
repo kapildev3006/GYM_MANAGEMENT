@@ -86,19 +86,24 @@ class ApiService {
     }
   }
 
-  Future<void> forgotPassword(String email) async {
+  Future<void> forgotPassword(String email, {String? resetBaseUrl}) async {
     try {
-      await _dio.post('/forgot-password', data: {'email': email});
+      await _dio.post('/forgot-password', data: {
+        'email': email,
+        if (resetBaseUrl != null && resetBaseUrl.isNotEmpty) 'resetBaseUrl': resetBaseUrl,
+      });
     } on DioException catch (e) {
-      throw _extractDioError(e, 'Failed to send OTP');
+      throw _extractDioError(e, 'Failed to send reset link');
     }
   }
 
-  Future<void> resetPassword(String email, String otp, String newPassword) async {
+  Future<void> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
     try {
       await _dio.post('/reset-password', data: {
-        'email': email,
-        'otp': otp,
+        'token': token,
         'newPassword': newPassword,
       });
     } on DioException catch (e) {

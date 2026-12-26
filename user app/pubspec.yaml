@@ -105,8 +105,8 @@ flutter_launcher_icons:
   image_path: "assets/images/app_logo.png"
 
 flutter_native_splash:
-  color: "#0c0a1b"
-  image: "assets/images/app_logo.png"
+  color: "#010109"
+  image: "assets/images/splash_logo_native.png"
   android_12:
-    image: "assets/images/app_logo.png"
-    color: "#0c0a1b"
+    image: "assets/images/splash_logo_native.png"
+    color: "#010109"

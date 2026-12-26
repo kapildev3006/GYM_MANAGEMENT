@@ -20,6 +20,10 @@ import {
   PaymentStatCards,
   TransactionsList,
 } from "@/components/payments/payment-views";
+import {
+  StickyHeaderBar,
+  StickyScrollPage,
+} from "@/components/layout/sticky-page-header";
 import { subscribeGymSocketEvent } from "@/lib/socket";
 import type { Member } from "@/types/member";
 import type { MembershipPlan } from "@/types/plan";
@@ -259,7 +263,7 @@ function PaymentsPageContent() {
     "Deleted Member";
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto p-6">
+    <StickyScrollPage className="shrink-0 p-6">
       {isPreviewMode && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
           <span>
@@ -314,7 +318,7 @@ function PaymentsPageContent() {
           </div>
 
           {/* Section Title + Date Filter */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          <StickyHeaderBar className="mt-6 flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-lg font-bold text-[var(--foreground)]">
               Recent Transactions
             </h2>
@@ -357,10 +361,10 @@ function PaymentsPageContent() {
                 ))}
               </select>
             </div>
-          </div>
+          </StickyHeaderBar>
 
           {/* Transactions Table / Cards */}
-          <div className="mt-4">
+          <div className="mt-2">
             <TransactionsList
               payments={filteredPayments}
               members={members}
@@ -407,7 +411,7 @@ function PaymentsPageContent() {
           {toast.message}
         </div>
       )}
-    </div>
+    </StickyScrollPage>
   );
 }
 

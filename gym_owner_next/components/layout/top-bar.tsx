@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Bell,
   Calendar,
+  CalendarPlus,
   ChevronDown,
   LogOut,
   Mail,
@@ -15,6 +16,7 @@ import {
   Settings,
   Sun,
   User,
+  X,
 } from "lucide-react";
 import { useTheme } from "@/components/providers/theme-provider";
 import { logoutApi } from "@/lib/api";
@@ -43,6 +45,7 @@ interface TopBarProps {
 }
 
 type OpenMenu = "notifications" | "messages" | "events" | "profile" | null;
+type MobileDialog = "search" | "notifications" | "messages" | "events" | null;
 
 export function TopBar({
   userData,
@@ -60,6 +63,7 @@ export function TopBar({
   const { theme, toggleTheme } = useTheme();
 
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [mobileDialog, setMobileDialog] = useState<MobileDialog>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
@@ -390,8 +394,11 @@ export function TopBar({
             <button
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === "profile" ? null : "profile"))}
-              className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 pr-2 transition-transform duration-150 hover:scale-[1.02]"
+              className="relative flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 pr-2 transition-transform duration-150 hover:scale-[1.02]"
             >
+              {unreadNotifications + unreadMessages > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[var(--surface)] sm:hidden" />
+              )}
               {profileImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -414,18 +421,88 @@ export function TopBar({
             </button>
 
             {openMenu === "profile" && (
-              <div className="absolute top-[50px] right-0 z-40 w-48 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg">
+              <div className="absolute top-[50px] right-0 z-40 w-56 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] py-1.5 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setMobileDialog("search");
+                  }}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 xl:hidden dark:hover:bg-white/5"
+                >
+                  <Search className="h-4 w-4 text-[var(--muted)]" />
+                  <span>Search</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setMobileDialog("notifications");
+                  }}
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 sm:hidden dark:hover:bg-white/5"
+                >
+                  <span className="flex items-center gap-3">
+                    <Bell className="h-4 w-4 text-[var(--muted)]" />
+                    <span>Notifications</span>
+                  </span>
+                  {unreadNotifications > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
+                      {unreadNotifications}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setMobileDialog("messages");
+                  }}
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 sm:hidden dark:hover:bg-white/5"
+                >
+                  <span className="flex items-center gap-3">
+                    <Mail className="h-4 w-4 text-[var(--muted)]" />
+                    <span>Messages</span>
+                  </span>
+                  {unreadMessages > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
+                      {unreadMessages}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setMobileDialog("events");
+                  }}
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 xl:hidden dark:hover:bg-white/5"
+                >
+                  <span className="flex items-center gap-3">
+                    <CalendarPlus className="h-4 w-4 text-[var(--muted)]" />
+                    <span>Calendar &amp; Events</span>
+                  </span>
+                  {events.length > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-800/15 px-1.5 text-[10px] font-bold text-[var(--foreground)] dark:bg-[#CFFF50]/20 dark:text-[#CFFF50]">
+                      {events.length}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
                     toggleTheme();
                   }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-black/5 xl:hidden dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 xl:hidden dark:hover:bg-white/5"
                 >
-                  {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                  {theme === "dark" ? (
+                    <Sun className="h-4 w-4 text-[var(--muted)]" />
+                  ) : (
+                    <Moon className="h-4 w-4 text-[var(--muted)]" />
+                  )}
                   <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
                 </button>
+                <div className="my-1 border-t border-[var(--border)] xl:hidden" />
                 <button
                   type="button"
                   onClick={() => {
@@ -433,9 +510,9 @@ export function TopBar({
                     if (requiresUpgrade) onRequireUpgrade();
                     else router.push("/profile");
                   }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
                 >
-                  <User className="h-4 w-4" />
+                  <User className="h-4 w-4 text-[var(--muted)]" />
                   <span>My Profile</span>
                 </button>
                 <button
@@ -445,16 +522,16 @@ export function TopBar({
                     if (requiresUpgrade) onRequireUpgrade();
                     else router.push("/settings");
                   }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
                 >
-                  <Settings className="h-4 w-4" />
+                  <Settings className="h-4 w-4 text-[var(--muted)]" />
                   <span>Settings</span>
                 </button>
                 <div className="my-1 border-t border-[var(--border)]" />
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] text-red-500 hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-red-500 hover:bg-red-500/10"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Log Out</span>
@@ -464,6 +541,222 @@ export function TopBar({
           </div>
         </div>
       </header>
+
+      {/* Mobile / Tablet Quick Panel Dialogs */}
+      {mobileDialog && (
+        <div
+          onClick={() => setMobileDialog(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <h2 className="text-[15px] font-bold text-[var(--foreground)]">
+                {mobileDialog === "search"
+                  ? "Search"
+                  : mobileDialog === "notifications"
+                    ? "Notifications"
+                    : mobileDialog === "messages"
+                      ? "Messages"
+                      : "Upcoming Events"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setMobileDialog(null)}
+                className="rounded-lg p-1 text-[var(--muted)] hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {mobileDialog === "search" && (
+              <div className="p-4">
+                <div className="flex h-11 items-center rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5">
+                  <Search className="mr-2.5 h-4 w-4 text-[var(--muted)]" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search members, trainers, plans..."
+                    className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none"
+                  />
+                </div>
+                <div className="mt-3 max-h-64 overflow-y-auto">
+                  {searchQuery.trim().length === 0 ? (
+                    <div className="py-6 text-center text-xs text-[var(--muted)]">
+                      Type a name to search across your gym
+                    </div>
+                  ) : filteredSearch.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-[var(--muted)]">
+                      No results found
+                    </div>
+                  ) : (
+                    filteredSearch.map((item) => (
+                      <button
+                        key={`${item.kind}-${item.id}`}
+                        type="button"
+                        onClick={() => {
+                          setMobileDialog(null);
+                          setSearchQuery("");
+                          router.push(item.route);
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        <span className="truncate font-medium">{item.name}</span>
+                        <span className="ml-2 text-xs text-[var(--muted)]">{item.kind}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {mobileDialog === "notifications" && (
+              <>
+                <div className="max-h-72 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">
+                      No notifications
+                    </div>
+                  ) : (
+                    notifications.slice(0, 8).map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileDialog(null);
+                          if (requiresUpgrade) {
+                            onRequireUpgrade();
+                            return;
+                          }
+                          if (!n.isRead) onMarkNotificationRead(n.id);
+                          if (n.targetRoute) router.push(n.targetRoute);
+                        }}
+                        className={`flex w-full items-start gap-3 border-b border-[var(--border)]/60 px-4 py-3 text-left hover:bg-black/5 dark:hover:bg-white/5 ${
+                          n.isRead ? "" : "bg-slate-800/5 dark:bg-[#CFFF50]/5"
+                        }`}
+                      >
+                        <div className="rounded-full bg-slate-800/10 p-2 text-slate-800 dark:bg-[#CFFF50]/15 dark:text-[#CFFF50]">
+                          <Bell className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className={`truncate text-sm ${n.isRead ? "font-normal" : "font-semibold"}`}>
+                            {n.title}
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--muted)]">
+                            {formatTimeAgo(n.timestamp)}
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDialog(null);
+                    if (requiresUpgrade) onRequireUpgrade();
+                    else router.push("/notifications");
+                  }}
+                  className="block w-full border-t border-[var(--border)] py-3 text-center text-sm font-bold text-slate-800 hover:bg-black/5 dark:text-[#CFFF50] dark:hover:bg-white/5"
+                >
+                  View All Notifications
+                </button>
+              </>
+            )}
+
+            {mobileDialog === "messages" && (
+              <>
+                <div className="max-h-72 overflow-y-auto">
+                  {incomingMessages.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">
+                      No recent messages
+                    </div>
+                  ) : (
+                    incomingMessages.slice(0, 8).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileDialog(null);
+                          if (requiresUpgrade) onRequireUpgrade();
+                          else router.push(`/support?messageId=${m.id}`);
+                        }}
+                        className="flex w-full items-start gap-3 border-b border-[var(--border)]/60 px-4 py-3 text-left hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800/15 text-sm font-bold text-slate-800 dark:bg-[#CFFF50]/20 dark:text-[#CFFF50]">
+                          {(m.sender[0] || "M").toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-semibold">{m.sender}</span>
+                            <span className="text-xs text-[var(--muted)]">{m.time}</span>
+                          </div>
+                          <p className="mt-1 truncate text-xs text-[var(--muted)]">{m.content}</p>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDialog(null);
+                    if (requiresUpgrade) onRequireUpgrade();
+                    else router.push("/support");
+                  }}
+                  className="block w-full border-t border-[var(--border)] py-3 text-center text-sm font-bold text-slate-800 hover:bg-black/5 dark:text-[#CFFF50] dark:hover:bg-white/5"
+                >
+                  Open Support Chat
+                </button>
+              </>
+            )}
+
+            {mobileDialog === "events" && (
+              <>
+                <div className="max-h-72 overflow-y-auto">
+                  {events.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">
+                      No upcoming events
+                    </div>
+                  ) : (
+                    events.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-start gap-3 border-b border-[var(--border)]/60 px-4 py-3"
+                      >
+                        <div className="rounded-full bg-orange-500/10 p-2 text-orange-500">
+                          <Calendar className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold">{ev.title}</div>
+                          <div className="mt-1 text-xs text-[var(--muted)]">{ev.date}</div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDialog(null);
+                    if (requiresUpgrade) onRequireUpgrade();
+                    else setEventModalOpen(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 border-t border-[var(--border)] py-3 text-sm font-bold text-slate-800 hover:bg-black/5 dark:text-[#CFFF50] dark:hover:bg-white/5"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Event</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Add Upcoming Event Modal */}
       {eventModalOpen && (

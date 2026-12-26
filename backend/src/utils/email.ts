@@ -85,6 +85,34 @@ export const sendPasswordResetOTP = async (email: string, otp: string) => {
   });
 };
 
+export const sendPasswordResetLink = async (email: string, resetUrl: string) => {
+  const safeUrl = resetUrl.replace(/"/g, '&quot;');
+  await sendEmail({
+    from: '"Gym Management" <noreply@gymmanagement.com>',
+    to: email,
+    subject: 'Reset Your Password',
+    text: `You requested to reset your password. Open this link to set a new password (valid for 15 minutes): ${resetUrl}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+        <h2 style="color: #6C5CE7; text-align: center; margin-top: 0;">Reset Your Password</h2>
+        <p style="font-size: 15px; color: #374151; line-height: 1.6;">
+          You requested to reset your password. Click the button below to choose a new password.
+        </p>
+        <div style="text-align: center; margin: 28px 0;">
+          <a href="${safeUrl}" style="display: inline-block; background-color: #6C5CE7; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 15px; padding: 14px 28px; border-radius: 10px;">
+            Reset Password
+          </a>
+        </div>
+        <p style="font-size: 13px; color: #6b7280; word-break: break-all;">
+          If the button does not work, copy and paste this link into your browser:<br />
+          <a href="${safeUrl}" style="color: #6C5CE7;">${safeUrl}</a>
+        </p>
+        <p style="font-size: 13px; color: #6b7280;">This link is valid for 15 minutes. If you did not request this, you can safely ignore this email.</p>
+      </div>
+    `,
+  });
+};
+
 export const sendWelcomeEmail = async (email: string, name: string) => {
   await sendEmail({
     from: '"Gym Management" <noreply@gymmanagement.com>',

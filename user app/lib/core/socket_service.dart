@@ -17,7 +17,11 @@ class SocketService {
   void initSocket(String userId) {
     if (_socket != null && _socket!.connected) return;
 
-    final socketUrl = dotenv.env['API_URL']?.replaceAll('/api', '') ?? 'http://localhost:5000';
+    final rawApiUrl = dotenv.env['API_URL'] ?? 'http://localhost:5000';
+    final parsedUri = Uri.tryParse(rawApiUrl);
+    final socketUrl = (parsedUri != null && parsedUri.hasScheme && parsedUri.host.isNotEmpty)
+        ? '${parsedUri.scheme}://${parsedUri.host}${parsedUri.hasPort ? ':${parsedUri.port}' : ''}'
+        : 'http://localhost:5000';
 
     _socket = IO.io(socketUrl, <String, dynamic>{
       'transports': ['websocket'],

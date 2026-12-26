@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   Banknote,
   CheckCircle2,
@@ -8,10 +7,11 @@ import {
   CreditCard,
   DollarSign,
   Landmark,
-  MoreVertical,
   Smartphone,
   XCircle,
 } from "lucide-react";
+import { StickyTableHeader } from "@/components/layout/sticky-page-header";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
 import type { Member } from "@/types/member";
 import type { MembershipPlan } from "@/types/plan";
 import type { PaymentMethod, PaymentRecord, PaymentStatus } from "@/types/payment";
@@ -146,54 +146,26 @@ function StatusPill({ status }: { status: PaymentStatus }) {
 
 function ActionMenu({
   payment,
-  openId,
-  setOpenId,
   onEdit,
   onRequestDelete,
 }: {
   payment: PaymentRecord;
-  openId: string | null;
-  setOpenId: (id: string | null) => void;
   onEdit: (payment: PaymentRecord) => void;
   onRequestDelete: (payment: PaymentRecord) => void;
 }) {
-  const isOpen = openId === payment.id;
   return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label="Payment actions"
-        onClick={() => setOpenId(isOpen ? null : payment.id)}
-        className="rounded-lg p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--foreground)]/10 hover:text-[var(--foreground)]"
-      >
-        <MoreVertical className="h-[18px] w-[18px]" />
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onEdit(payment);
-            }}
-            className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--foreground)]/5"
-          >
-            Edit Payment
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onRequestDelete(payment);
-            }}
-            className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-          >
-            Delete Payment
-          </button>
-        </div>
-      )}
-    </div>
+    <RowActionMenu
+      ariaLabel="Payment actions"
+      widthClass="w-40"
+      actions={[
+        { label: "Edit Payment", onClick: () => onEdit(payment) },
+        {
+          label: "Delete Payment",
+          destructive: true,
+          onClick: () => onRequestDelete(payment),
+        },
+      ]}
+    />
   );
 }
 
@@ -206,8 +178,6 @@ export function TransactionsList({
   onEdit,
   onRequestDelete,
 }: TransactionsListProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   const memberMap = new Map(members.map((m) => [m.id, m]));
   const planMap = new Map(plans.map((p) => [p.name, p]));
 
@@ -222,93 +192,89 @@ export function TransactionsList({
   return (
     <>
       {/* Desktop Table View (>= 900px / lg) */}
-      <div className="hidden overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
-        <div className="min-w-[820px]">
-          <div className="grid grid-cols-[56px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(115px,1fr)_minmax(110px,1fr)_minmax(150px,1fr)] items-center gap-3 border-b border-[var(--border)] px-6 pb-2 pt-5 text-xs font-bold text-[var(--muted)]">
-            <span />
-            <span>Member</span>
-            <span>Plan</span>
-            <span>Date</span>
-            <span>Method</span>
-            <span>Amount</span>
-            <span className="text-right">Status</span>
-          </div>
+      <div className="hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
+        <StickyTableHeader className="grid grid-cols-[56px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(140px,1fr)] items-center gap-3 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]/95 px-6 pb-3 pt-4 text-xs font-bold text-[var(--muted)] backdrop-blur-sm">
+          <span />
+          <span>Member</span>
+          <span>Plan</span>
+          <span>Date</span>
+          <span>Method</span>
+          <span>Amount</span>
+          <span className="text-right">Status</span>
+        </StickyTableHeader>
 
-          <div className="divide-y divide-[var(--border)]/60 px-4 py-2">
-            {payments.map((payment) => {
-              const member = memberMap.get(payment.memberId);
-              const memberName = member?.name ?? "Deleted Member";
-              const memberEmail = member?.email ?? "";
-              const planName = member?.membershipPlan ?? "—";
-              const planColor = normalizeHex(
-                planMap.get(planName)?.colorHex ?? "#6366F1",
-              );
-              const isHighlighted = highlightId === payment.id;
-              const editable = isEditablePayment(payment, referenceNowMs);
+        <div className="divide-y divide-[var(--border)]/60 rounded-b-2xl px-4 py-2">
+          {payments.map((payment) => {
+            const member = memberMap.get(payment.memberId);
+            const memberName = member?.name ?? "Deleted Member";
+            const memberEmail = member?.email ?? "";
+            const planName = member?.membershipPlan ?? "—";
+            const planColor = normalizeHex(
+              planMap.get(planName)?.colorHex ?? "#6366F1",
+            );
+            const isHighlighted = highlightId === payment.id;
+            const editable = isEditablePayment(payment, referenceNowMs);
 
-              return (
-                <div
-                  key={payment.id}
-                  className={`grid grid-cols-[48px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(115px,1fr)_minmax(110px,1fr)_minmax(150px,1fr)] items-center gap-3 rounded-xl px-2 py-3 transition-colors ${
-                    isHighlighted
-                      ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
-                      : ""
-                  }`}
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/10 text-sm font-bold text-slate-800 dark:bg-[#CFFF50]/15 dark:text-[#CFFF50]">
-                    {(memberName.charAt(0) || "?").toUpperCase()}
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="truncate text-base font-bold text-[var(--foreground)]">
-                      {memberName}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[var(--muted)]">
-                      {memberEmail}
-                    </p>
-                  </div>
-
-                  <div className="min-w-0">
-                    <span
-                      className="inline-block max-w-full truncate rounded-full px-2.5 py-1 text-xs font-medium"
-                      style={{
-                        backgroundColor: hexToRgba(planColor, 0.12),
-                        color: planColor,
-                      }}
-                    >
-                      {planName}
-                    </span>
-                  </div>
-
-                  <span className="truncate text-sm text-[var(--foreground)]/75">
-                    {formatDate(payment.date)}
-                  </span>
-
-                  <div className="min-w-0">
-                    <MethodPill method={payment.paymentMethod} />
-                  </div>
-
-                  <span className="truncate text-base font-bold text-[var(--foreground)]">
-                    {payment.currency || "₹"}
-                    {payment.amount.toFixed(2)}
-                  </span>
-
-                  <div className="flex items-center justify-end gap-2">
-                    <StatusPill status={payment.status} />
-                    {editable && (
-                      <ActionMenu
-                        payment={payment}
-                        openId={openMenuId}
-                        setOpenId={setOpenMenuId}
-                        onEdit={onEdit}
-                        onRequestDelete={onRequestDelete}
-                      />
-                    )}
-                  </div>
+            return (
+              <div
+                key={payment.id}
+                className={`grid grid-cols-[48px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(140px,1fr)] items-center gap-3 rounded-xl px-2 py-3 transition-colors ${
+                  isHighlighted
+                    ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
+                    : ""
+                }`}
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800/10 text-sm font-bold text-slate-800 dark:bg-[#CFFF50]/15 dark:text-[#CFFF50]">
+                  {(memberName.charAt(0) || "?").toUpperCase()}
                 </div>
-              );
-            })}
-          </div>
+
+                <div className="min-w-0">
+                  <p className="truncate text-base font-bold text-[var(--foreground)]">
+                    {memberName}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-[var(--muted)]">
+                    {memberEmail}
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <span
+                    className="inline-block max-w-full truncate rounded-full px-2.5 py-1 text-xs font-medium"
+                    style={{
+                      backgroundColor: hexToRgba(planColor, 0.12),
+                      color: planColor,
+                    }}
+                  >
+                    {planName}
+                  </span>
+                </div>
+
+                <span className="truncate text-sm text-[var(--foreground)]/75">
+                  {formatDate(payment.date)}
+                </span>
+
+                <div className="min-w-0">
+                  <MethodPill method={payment.paymentMethod} />
+                </div>
+
+                <span className="truncate text-base font-bold text-[var(--foreground)]">
+                  {payment.currency || "₹"}
+                  {payment.amount.toFixed(2)}
+                </span>
+
+                <div className="flex items-center justify-end gap-2">
+                  <StatusPill status={payment.status} />
+                  {editable && (
+                    <ActionMenu
+                      payment={payment}
+                      onEdit={onEdit}
+                      onRequestDelete={onRequestDelete}
+                    />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -344,8 +310,6 @@ export function TransactionsList({
                 {editable && (
                   <ActionMenu
                     payment={payment}
-                    openId={openMenuId}
-                    setOpenId={setOpenMenuId}
                     onEdit={onEdit}
                     onRequestDelete={onRequestDelete}
                   />

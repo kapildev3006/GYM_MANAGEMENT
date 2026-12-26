@@ -15,6 +15,10 @@ import {
   ExpensesList,
   ExpenseStatCards,
 } from "@/components/expenses/expense-views";
+import {
+  StickyHeaderBar,
+  StickyScrollPage,
+} from "@/components/layout/sticky-page-header";
 import type {
   ExpenseFilterOption,
   ExpenseFormInput,
@@ -227,7 +231,7 @@ function ExpensesPageContent() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto p-6">
+    <StickyScrollPage className="shrink-0 p-6">
       {isPreviewMode && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
           <span>
@@ -282,7 +286,7 @@ function ExpensesPageContent() {
           </div>
 
           {/* Section Title + Date Filter */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          <StickyHeaderBar className="mt-6 flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-lg font-bold text-[var(--foreground)]">
               Recent Expenses
             </h2>
@@ -325,10 +329,10 @@ function ExpensesPageContent() {
                 ))}
               </select>
             </div>
-          </div>
+          </StickyHeaderBar>
 
           {/* Expenses Table / Cards */}
-          <div className="mt-4">
+          <div className="mt-2">
             <ExpensesList
               expenses={filteredExpenses}
               highlightId={highlightId}
@@ -360,7 +364,7 @@ function ExpensesPageContent() {
           {toast.message}
         </div>
       )}
-    </div>
+    </StickyScrollPage>
   );
 }
 

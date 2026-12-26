@@ -20,6 +20,10 @@ import {
   TrainerCardGrid,
   TrainerListTable,
 } from "@/components/trainers/trainer-views";
+import {
+  StickyHeaderBar,
+  StickyScrollPage,
+} from "@/components/layout/sticky-page-header";
 import type { Trainer } from "@/types/trainer";
 
 export default function TrainersPage() {
@@ -207,7 +211,7 @@ function TrainersPageContent() {
   };
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <StickyScrollPage className="shrink-0 p-6">
       {isPreviewMode && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
           <span>
@@ -226,13 +230,14 @@ function TrainersPageContent() {
         </div>
       )}
 
-      <div>
-        <h1 className="text-[24px] font-bold text-[var(--foreground)]">Trainers</h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">Manage your gym trainers</p>
-      </div>
+      <StickyHeaderBar className="space-y-5">
+        <div>
+          <h1 className="text-[24px] font-bold text-[var(--foreground)]">Trainers</h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">Manage your gym trainers</p>
+        </div>
 
-      {/* Header Controls */}
-      <div className="mt-6 flex items-center gap-4">
+        {/* Header Controls */}
+        <div className="flex items-center gap-4">
         <div className="flex h-12 flex-1 items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 lg:w-[300px] lg:flex-none">
           <Search className="mr-2.5 h-5 w-5 text-[var(--muted)]" />
           <input
@@ -281,10 +286,11 @@ function TrainersPageContent() {
           <Plus className="h-[18px] w-[18px]" />
           <span>Add Trainer</span>
         </button>
-      </div>
+        </div>
+      </StickyHeaderBar>
 
       {/* Content */}
-      <div className="mt-6 flex-1">
+      <div className="mt-3">
         {loading ? (
           <div className="flex h-64 items-center justify-center">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-slate-800 dark:border-gray-700 dark:border-t-[#CFFF50]" />
@@ -371,6 +377,6 @@ function TrainersPageContent() {
           {toast.message}
         </div>
       )}
-    </div>
+    </StickyScrollPage>
   );
 }

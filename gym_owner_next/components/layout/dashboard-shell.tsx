@@ -193,7 +193,7 @@ export function DashboardShell({
 
   const handleMarkRead = async (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-    await markNotificationRead(id).catch(() => {});
+    await markNotificationRead(id).catch(() => { });
   };
 
   const handleAddEvent = async (title: string, date: string) => {

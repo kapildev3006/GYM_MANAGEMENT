@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import {
   CheckCircle2,
   Clock,
   Dumbbell,
   Home,
   Megaphone,
-  MoreVertical,
   Pencil,
   Tag,
   Trash2,
@@ -16,6 +14,8 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { StickyTableHeader } from "@/components/layout/sticky-page-header";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
 import type { ExpenseRecord, ExpenseStatus } from "@/types/expense";
 
 export function ExpenseStatCards({
@@ -139,56 +139,27 @@ function StatusPill({ status }: { status: ExpenseStatus }) {
 
 function ActionMenu({
   expense,
-  openId,
-  setOpenId,
   onEdit,
   onDelete,
 }: {
   expense: ExpenseRecord;
-  openId: string | null;
-  setOpenId: (id: string | null) => void;
   onEdit: (expense: ExpenseRecord) => void;
   onDelete: (expense: ExpenseRecord) => void;
 }) {
-  const isOpen = openId === expense.id;
   return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label="Expense actions"
-        onClick={() => setOpenId(isOpen ? null : expense.id)}
-        className="rounded-lg p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--foreground)]/10 hover:text-[var(--foreground)]"
-      >
-        <MoreVertical className="h-[18px] w-[18px]" />
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-36 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onEdit(expense);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--foreground)]/5"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            <span>Edit</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onDelete(expense);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete</span>
-          </button>
-        </div>
-      )}
-    </div>
+    <RowActionMenu
+      ariaLabel="Expense actions"
+      widthClass="w-36"
+      actions={[
+        { label: "Edit", icon: Pencil, onClick: () => onEdit(expense) },
+        {
+          label: "Delete",
+          icon: Trash2,
+          destructive: true,
+          onClick: () => onDelete(expense),
+        },
+      ]}
+    />
   );
 }
 
@@ -205,8 +176,6 @@ export function ExpensesList({
   onEdit: (expense: ExpenseRecord) => void;
   onDelete: (expense: ExpenseRecord) => void;
 }) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   if (expenses.length === 0) {
     return (
       <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/50 text-sm text-[var(--muted)]">
@@ -218,80 +187,76 @@ export function ExpensesList({
   return (
     <>
       {/* Desktop Table View */}
-      <div className="hidden overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
-        <div className="min-w-[800px]">
-          <div className="grid grid-cols-[56px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(110px,1fr)_48px] items-center gap-3 border-b border-[var(--border)] px-6 pb-2 pt-5 text-xs font-bold text-[var(--muted)]">
-            <span />
-            <span>Title</span>
-            <span>Category</span>
-            <span>Date</span>
-            <span>Amount</span>
-            <span>Status</span>
-            <span />
-          </div>
+      <div className="hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
+        <StickyTableHeader className="grid grid-cols-[56px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_48px] items-center gap-3 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]/95 px-6 pb-3 pt-4 text-xs font-bold text-[var(--muted)] backdrop-blur-sm">
+          <span />
+          <span>Title</span>
+          <span>Category</span>
+          <span>Date</span>
+          <span>Amount</span>
+          <span>Status</span>
+          <span />
+        </StickyTableHeader>
 
-          <div className="divide-y divide-[var(--border)]/60 px-4 py-2">
-            {expenses.map((expense) => {
-              const { Icon, bgClass, textClass } = getCategoryStyle(
-                expense.category,
-              );
-              const isHighlighted = highlightId === expense.id;
-              const editable = isEditableExpense(expense, referenceNowMs);
+        <div className="divide-y divide-[var(--border)]/60 rounded-b-2xl px-4 py-2">
+          {expenses.map((expense) => {
+            const { Icon, bgClass, textClass } = getCategoryStyle(
+              expense.category,
+            );
+            const isHighlighted = highlightId === expense.id;
+            const editable = isEditableExpense(expense, referenceNowMs);
 
-              return (
+            return (
+              <div
+                key={expense.id}
+                className={`grid grid-cols-[56px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_48px] items-center gap-3 rounded-xl px-2 py-3 transition-colors ${
+                  isHighlighted
+                    ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
+                    : ""
+                }`}
+              >
                 <div
-                  key={expense.id}
-                  className={`grid grid-cols-[56px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(110px,1fr)_minmax(110px,1fr)_48px] items-center gap-3 rounded-xl px-2 py-3 transition-colors ${
-                    isHighlighted
-                      ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
-                      : ""
-                  }`}
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl ${bgClass} ${textClass}`}
                 >
-                  <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${bgClass} ${textClass}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-
-                  <p className="truncate text-base font-bold text-[var(--foreground)]">
-                    {expense.title}
-                  </p>
-
-                  <div>
-                    <span
-                      className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${bgClass} ${textClass}`}
-                    >
-                      {expense.category}
-                    </span>
-                  </div>
-
-                  <span className="truncate text-sm text-[var(--foreground)]/75">
-                    {formatDate(expense.date)}
-                  </span>
-
-                  <span className="truncate text-base font-bold text-[var(--foreground)]">
-                    ₹{expense.amount.toFixed(2)}
-                  </span>
-
-                  <div>
-                    <StatusPill status={expense.status} />
-                  </div>
-
-                  <div className="flex justify-end">
-                    {editable && (
-                      <ActionMenu
-                        expense={expense}
-                        openId={openMenuId}
-                        setOpenId={setOpenMenuId}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    )}
-                  </div>
+                  <Icon className="h-5 w-5" />
                 </div>
-              );
-            })}
-          </div>
+
+                <p className="truncate text-base font-bold text-[var(--foreground)]">
+                  {expense.title}
+                </p>
+
+                <div>
+                  <span
+                    className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${bgClass} ${textClass}`}
+                  >
+                    {expense.category}
+                  </span>
+                </div>
+
+                <span className="truncate text-sm text-[var(--foreground)]/75">
+                  {formatDate(expense.date)}
+                </span>
+
+                <span className="truncate text-base font-bold text-[var(--foreground)]">
+                  ₹{expense.amount.toFixed(2)}
+                </span>
+
+                <div>
+                  <StatusPill status={expense.status} />
+                </div>
+
+                <div className="flex justify-end">
+                  {editable && (
+                    <ActionMenu
+                      expense={expense}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                    />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -325,8 +290,6 @@ export function ExpensesList({
                 {editable && (
                   <ActionMenu
                     expense={expense}
-                    openId={openMenuId}
-                    setOpenId={setOpenMenuId}
                     onEdit={onEdit}
                     onDelete={onDelete}
                   />

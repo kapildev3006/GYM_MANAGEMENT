@@ -72,7 +72,7 @@ import Gym from '../models/Gym.model';
 
 export const subscribeToPush = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = req.user?._id;
+    const userId = (req.user || (req as any).member)?._id;
     if (!userId) {
       res.status(401).json({ message: 'Unauthorized' });
       return;
@@ -121,7 +121,7 @@ export const subscribeToPush = async (req: AuthRequest, res: Response): Promise<
 
 export const unsubscribeFromPush = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const userId = req.user?._id;
+    const userId = (req.user || (req as any).member)?._id;
     if (!userId) {
       res.status(401).json({ message: 'Unauthorized' });
       return;

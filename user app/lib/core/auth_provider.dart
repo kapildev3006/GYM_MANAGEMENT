@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:user_app/core/api_service.dart';
@@ -6,6 +7,9 @@ import 'package:user_app/core/push_notification_service.dart';
 import 'package:user_app/features/support/support_provider.dart';
 import 'package:user_app/features/attendance/attendance_screen.dart';
 import 'package:user_app/features/notifications/notifications_screen.dart';
+
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 final apiProvider = Provider((ref) => ApiService());
 
@@ -89,10 +93,47 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  void _handleIncomingNotification(dynamic data) {
+    ref.invalidate(notificationsProvider);
+    if (data is Map) {
+      final title = data['title']?.toString() ?? 'Notification';
+      final message = data['message']?.toString() ?? '';
+      rootScaffoldMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF1E293B),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              if (message.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  message,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _loadProfile() async {
     try {
       final profile = await _api.getProfile();
-      state = state.copyWith(user: profile);
+      final isFirst = profile['isFirstLogin'] == true;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('is_first_login', isFirst);
+      state = state.copyWith(user: profile, isFirstLogin: isFirst);
       final socketService = SocketService();
       socketService.initSocket(profile['_id']);
       
@@ -102,9 +143,7 @@ class AuthNotifier extends Notifier<AuthState> {
       socketService.onAttendanceUpdated = (data) {
         ref.invalidate(attendanceProvider);
       };
-      socketService.onNewNotification = (data) {
-        ref.invalidate(notificationsProvider);
-      };
+      socketService.onNewNotification = _handleIncomingNotification;
       
       PushNotificationService(_api).initPushNotifications();
     } catch (e) {
@@ -118,7 +157,7 @@ class AuthNotifier extends Notifier<AuthState> {
       final res = await _api.login(loginId, password);
       
       final token = res['token'];
-      final isFirst = res['isFirstLogin'];
+      final isFirst = res['isFirstLogin'] == true;
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('auth_token', token);
@@ -135,9 +174,7 @@ class AuthNotifier extends Notifier<AuthState> {
         socketService.onAttendanceUpdated = (data) {
           ref.invalidate(attendanceProvider);
         };
-        socketService.onNewNotification = (data) {
-          ref.invalidate(notificationsProvider);
-        };
+        socketService.onNewNotification = _handleIncomingNotification;
       }
 
       // Initialize push notifications
@@ -162,6 +199,9 @@ class AuthNotifier extends Notifier<AuthState> {
       await _api.changePassword(newPassword, currentPassword);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('is_first_login', false);
+      if (prefs.containsKey('saved_password')) {
+        await prefs.setString('saved_password', newPassword);
+      }
       
       state = state.copyWith(isLoading: false, isFirstLogin: false);
       return true;
@@ -171,10 +211,10 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<bool> forgotPassword(String email) async {
+  Future<bool> forgotPassword(String email, {String? resetBaseUrl}) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      await _api.forgotPassword(email);
+      await _api.forgotPassword(email, resetBaseUrl: resetBaseUrl);
       state = state.copyWith(isLoading: false);
       return true;
     } catch (e) {
@@ -183,10 +223,10 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<bool> resetPassword(String email, String otp, String newPassword) async {
+  Future<bool> resetPassword(String token, String newPassword) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      await _api.resetPassword(email, otp, newPassword);
+      await _api.resetPassword(token: token, newPassword: newPassword);
       state = state.copyWith(isLoading: false);
       return true;
     } catch (e) {

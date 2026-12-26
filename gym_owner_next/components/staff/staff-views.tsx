@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { CreditCard, Edit2, MoreHorizontal, Trash2 } from "lucide-react";
+import { CreditCard, Edit2, Trash2 } from "lucide-react";
+import { StickyTableHeader } from "@/components/layout/sticky-page-header";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
 import { resolveMediaUrl } from "@/components/trainers/trainer-styles";
 import { RoleBadge, getRoleStyle } from "./staff-styles";
 import type { Staff } from "@/types/staff";
@@ -23,139 +24,107 @@ export function StaffListTable({
   onEditStaff,
   onDeleteStaff,
 }: StaffViewProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-      <div className="overflow-x-auto">
-        <div className="min-w-[680px]">
-          <div className="flex items-center border-b border-[var(--border)] px-6 py-4 text-[12px] font-bold tracking-wider text-[var(--muted)]">
-            <div className="flex-[2]">NAME</div>
-            <div className="flex-[2]">ROLE</div>
-            <div className="flex-[2]">SHIFT</div>
-            <div className="flex-[3]">CONTACT</div>
-            <div className="w-12 shrink-0" />
-          </div>
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+      <StickyTableHeader className="flex items-center rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]/95 px-6 py-4 text-[12px] font-bold tracking-wider text-[var(--muted)] backdrop-blur-sm">
+        <div className="min-w-0 flex-[2] pr-3">NAME</div>
+        <div className="min-w-0 flex-[2] pr-3">ROLE</div>
+        <div className="min-w-0 flex-[2] pr-3">SHIFT</div>
+        <div className="min-w-0 flex-[3] pr-2">CONTACT</div>
+        <div className="w-12 shrink-0" />
+      </StickyTableHeader>
 
-          <div className="divide-y divide-[var(--border)]">
-            {staffList.map((staff) => {
-              const resolvedPhoto = resolveMediaUrl(staff.imageUrl);
-              return (
-                <div
-                  key={staff.id}
-                  onClick={() => onSelectStaff(staff)}
-                  className="flex cursor-pointer items-center px-6 py-4 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+      <div className="divide-y divide-[var(--border)] rounded-b-2xl">
+        {staffList.map((staff) => {
+          const resolvedPhoto = resolveMediaUrl(staff.imageUrl);
+          return (
+            <div
+              key={staff.id}
+              onClick={() => onSelectStaff(staff)}
+              className="flex cursor-pointer items-center px-6 py-4 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+            >
+              {/* Name & Avatar */}
+              <div className="flex min-w-0 flex-[2] items-center gap-4 pr-3">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewImage(staff);
+                  }}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-800/10 font-bold text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
                 >
-                  {/* Name & Avatar */}
-                  <div className="flex min-w-0 flex-[2] items-center gap-4 pr-3">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onViewImage(staff);
-                      }}
-                      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-800/10 font-bold text-slate-800 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50]"
-                    >
-                      {resolvedPhoto ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={resolvedPhoto}
-                          alt={staff.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        (staff.name[0] || "?").toUpperCase()
-                      )}
-                    </button>
-                    <span className="truncate font-bold text-[var(--foreground)]">
-                      {staff.name}
-                    </span>
-                  </div>
+                  {resolvedPhoto ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={resolvedPhoto}
+                      alt={staff.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    (staff.name[0] || "?").toUpperCase()
+                  )}
+                </button>
+                <span className="truncate font-bold text-[var(--foreground)]">
+                  {staff.name}
+                </span>
+              </div>
 
-                  {/* Role */}
-                  <div className="flex-[2] pr-3">
-                    <RoleBadge role={staff.role} />
-                  </div>
+              {/* Role */}
+              <div className="min-w-0 flex-[2] pr-3">
+                <RoleBadge role={staff.role} />
+              </div>
 
-                  {/* Shift */}
-                  <div className="flex-[2] truncate pr-3 text-sm text-[var(--foreground)]">
-                    {staff.shift}
-                  </div>
+              {/* Shift */}
+              <div className="min-w-0 flex-[2] truncate pr-3 text-sm text-[var(--foreground)]">
+                {staff.shift}
+              </div>
 
-                  {/* Contact */}
-                  <div className="min-w-0 flex-[3] pr-2">
-                    {staff.phone && (
-                      <div className="truncate text-[13px] text-[var(--foreground)]">
-                        {staff.phone}
-                      </div>
-                    )}
-                    {staff.email && (
-                      <div className="truncate text-[12px] text-[var(--muted)]">
-                        {staff.email}
-                      </div>
-                    )}
-                    {staff.idProofUrl && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onViewIdProof(staff.idProofUrl!);
-                        }}
-                        className="mt-1 inline-flex items-center gap-1 text-[12px] font-bold text-blue-500 hover:underline"
-                      >
-                        <CreditCard className="h-3.5 w-3.5" />
-                        <span>View ID Proof</span>
-                      </button>
-                    )}
+              {/* Contact */}
+              <div className="min-w-0 flex-[3] pr-2">
+                {staff.phone && (
+                  <div className="truncate text-[13px] text-[var(--foreground)]">
+                    {staff.phone}
                   </div>
-
-                  {/* Actions */}
-                  <div
-                    className="relative flex w-12 shrink-0 justify-end"
-                    onClick={(e) => e.stopPropagation()}
+                )}
+                {staff.email && (
+                  <div className="truncate text-[12px] text-[var(--muted)]">
+                    {staff.email}
+                  </div>
+                )}
+                {staff.idProofUrl && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewIdProof(staff.idProofUrl!);
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 text-[12px] font-bold text-blue-500 hover:underline"
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenMenuId((prev) => (prev === staff.id ? null : staff.id))
-                      }
-                      onBlur={() => setTimeout(() => setOpenMenuId(null), 150)}
-                      className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-black/5 dark:hover:bg-white/5"
-                    >
-                      <MoreHorizontal className="h-5 w-5" />
-                    </button>
-                    {openMenuId === staff.id && (
-                      <div className="absolute top-8 right-0 z-30 w-32 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg">
-                        <button
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setOpenMenuId(null);
-                            onEditStaff(staff);
-                          }}
-                          className="block w-full px-3 py-2 text-left text-sm text-[var(--foreground)] hover:bg-black/5 dark:hover:bg-white/5"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setOpenMenuId(null);
-                            onDeleteStaff(staff.id);
-                          }}
-                          className="block w-full px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                    <CreditCard className="h-3.5 w-3.5" />
+                    <span>View ID Proof</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex w-12 shrink-0 justify-end">
+                <RowActionMenu
+                  horizontal
+                  widthClass="w-32"
+                  ariaLabel={`Actions for ${staff.name}`}
+                  actions={[
+                    { label: "Edit", onClick: () => onEditStaff(staff) },
+                    {
+                      label: "Delete",
+                      destructive: true,
+                      onClick: () => onDeleteStaff(staff.id),
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

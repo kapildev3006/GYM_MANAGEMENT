@@ -19,7 +19,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen<AuthState>(authProvider, (previous, next) {
     if (previous?.isAuthenticated != next.isAuthenticated ||
         previous?.isInitializing != next.isInitializing ||
-        previous?.hasSeenOnboarding != next.hasSeenOnboarding) {
+        previous?.hasSeenOnboarding != next.hasSeenOnboarding ||
+        previous?.isFirstLogin != next.isFirstLogin) {
       notifier.value = !notifier.value;
     }
   });
@@ -38,6 +39,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isSplash = state.matchedLocation == '/splash';
       final isOnboarding = state.matchedLocation == '/onboarding';
 
+      // Allow opening password reset link directly without being hijacked by splash/onboarding/auth redirects
+      if (isResetPassword) {
+        return null;
+      }
+
       if (authState.isInitializing) {
         return isSplash ? null : '/splash';
       }
@@ -46,11 +52,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (!hasSeenOnboarding) {
           return isOnboarding ? null : '/onboarding';
         }
-        final isAuthRoute = isLoggingIn || isForgotPassword || isResetPassword;
+        final isAuthRoute = isLoggingIn || isForgotPassword;
         return isAuthRoute ? null : '/login';
       }
 
-      final isAuthRoute = isLoggingIn || isForgotPassword || isResetPassword || isSplash || isOnboarding;
+      final isChangingPassword = state.matchedLocation == '/change-password';
+      if (authState.isFirstLogin) {
+        return isChangingPassword ? null : '/change-password';
+      }
+
+      final isAuthRoute = isLoggingIn || isForgotPassword || isSplash || isOnboarding;
       if (isAuth && isAuthRoute) {
         return '/dashboard';
       }
@@ -81,8 +92,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/reset-password',
         builder: (context, state) {
-          final email = state.extra as String? ?? '';
-          return ResetPasswordScreen(email: email);
+          final extraMap = state.extra is Map ? state.extra as Map : null;
+          final token = state.uri.queryParameters['token'] ??
+              (extraMap?['token']?.toString() ?? '');
+          final email = state.uri.queryParameters['email'] ??
+              (extraMap?['email']?.toString() ??
+                  (state.extra is String ? state.extra as String : ''));
+          return ResetPasswordScreen(token: token, email: email);
         },
       ),
       GoRoute(

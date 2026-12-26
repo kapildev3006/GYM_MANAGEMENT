@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -9,7 +8,6 @@ import {
   Dumbbell,
   FlaskConical,
   IndianRupee,
-  MoreVertical,
   PackageOpen,
   Paperclip,
   Pencil,
@@ -19,6 +17,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
 import {
   getInventoryStatus,
   type InventoryItem,
@@ -182,56 +181,27 @@ function formatDate(iso?: string | null): string {
 
 function ActionMenu({
   item,
-  openId,
-  setOpenId,
   onEdit,
   onDelete,
 }: {
   item: InventoryItem;
-  openId: string | null;
-  setOpenId: (id: string | null) => void;
   onEdit: (item: InventoryItem) => void;
   onDelete: (item: InventoryItem) => void;
 }) {
-  const isOpen = openId === item.id;
   return (
-    <div className="relative" onClick={(e) => e.stopPropagation()}>
-      <button
-        type="button"
-        aria-label={`Actions for ${item.itemName}`}
-        onClick={() => setOpenId(isOpen ? null : item.id)}
-        className="rounded-lg p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--foreground)]/10 hover:text-[var(--foreground)]"
-      >
-        <MoreVertical className="h-[18px] w-[18px]" />
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-36 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onEdit(item);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--foreground)]/5"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            <span>Edit</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpenId(null);
-              onDelete(item);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete</span>
-          </button>
-        </div>
-      )}
-    </div>
+    <RowActionMenu
+      ariaLabel={`Actions for ${item.itemName}`}
+      widthClass="w-36"
+      actions={[
+        { label: "Edit", icon: Pencil, onClick: () => onEdit(item) },
+        {
+          label: "Delete",
+          icon: Trash2,
+          destructive: true,
+          onClick: () => onDelete(item),
+        },
+      ]}
+    />
   );
 }
 
@@ -250,8 +220,6 @@ export function InventoryList({
   onEdit: (item: InventoryItem) => void;
   onDelete: (item: InventoryItem) => void;
 }) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   if (items.length === 0) {
     return (
       <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)]/50 text-sm text-[var(--muted)]">
@@ -263,8 +231,8 @@ export function InventoryList({
   return (
     <>
       {/* Desktop Table */}
-      <div className="hidden overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
-        <div className="min-w-[820px] divide-y divide-[var(--border)]/60">
+      <div className="hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] lg:block">
+        <div className="divide-y divide-[var(--border)]/60">
           {items.map((item) => {
             const Icon = getCategoryIcon(item.category);
             const status = getInventoryStatus(item, referenceNowMs);
@@ -274,7 +242,7 @@ export function InventoryList({
               <div
                 key={item.id}
                 onClick={() => onViewDetails(item)}
-                className={`grid cursor-pointer grid-cols-[56px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(120px,1fr)_minmax(110px,1fr)_minmax(125px,1fr)_40px] items-center gap-4 p-4 transition-colors hover:bg-[var(--foreground)]/[0.02] ${
+                className={`grid cursor-pointer grid-cols-[56px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(125px,1fr)_40px] items-center gap-4 p-4 transition-colors hover:bg-[var(--foreground)]/[0.02] ${
                   isHighlighted
                     ? "bg-slate-800/10 dark:bg-[#CFFF50]/10"
                     : ""
@@ -320,8 +288,6 @@ export function InventoryList({
 
                 <ActionMenu
                   item={item}
-                  openId={openMenuId}
-                  setOpenId={setOpenMenuId}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -357,8 +323,6 @@ export function InventoryList({
                 </div>
                 <ActionMenu
                   item={item}
-                  openId={openMenuId}
-                  setOpenId={setOpenMenuId}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
