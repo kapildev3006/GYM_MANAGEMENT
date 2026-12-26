@@ -63,8 +63,16 @@ export function DashboardShell({
 
       if (initialAuthStatus === "authenticated" && initialUserData) {
         connectGymRooms([initialUserData.user?._id, initialUserData.gym?._id]);
-        const dir = await fetchSearchDirectory().catch(() => []);
-        if (active) setSearchDirectory(dir);
+        const [freshUser, dir] = await Promise.all([
+          fetchCurrentUserStrict().catch(() => null),
+          fetchSearchDirectory().catch(() => []),
+        ]);
+        if (!active) return;
+        if (freshUser) {
+          setUserData(freshUser);
+          connectGymRooms([freshUser.user?._id, freshUser.gym?._id]);
+        }
+        setSearchDirectory(dir);
         return;
       }
 
@@ -164,6 +172,15 @@ export function DashboardShell({
         setNotifications((prev) =>
           prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev],
         );
+      } else if (name === "subscription_updated") {
+        void fetchCurrentUserStrict()
+          .then((freshUser) => {
+            if (active && freshUser) {
+              setUserData(freshUser);
+              router.refresh();
+            }
+          })
+          .catch(() => {});
       }
     });
 

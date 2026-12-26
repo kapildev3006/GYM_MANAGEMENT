@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 
 export default function SuccessPage() {
@@ -18,13 +17,14 @@ export default function SuccessPage() {
           your gym.
         </p>
 
-        <Link
+        {/* Full navigation clears stale Next.js router/prefetch cache so sidebar & guarded routes unlock immediately */}
+        <a
           href="/dashboard"
           className="mt-12 inline-flex items-center justify-center gap-2 rounded-full bg-[#6366F1] px-12 py-4 text-base font-bold text-white transition-colors hover:bg-[#5558E3]"
         >
           <span>Go to Dashboard</span>
           <ArrowRight className="h-5 w-5" />
-        </Link>
+        </a>
       </div>
     </div>
   );

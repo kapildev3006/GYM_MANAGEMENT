@@ -15,10 +15,15 @@ export default function StartTrialPage() {
     setErrorMessage(null);
 
     try {
-      await subscribePlanApi({
+      const updatedGym = await subscribePlanApi({
         plan: "trial",
         isTrialActive: true,
       });
+      if (!updatedGym.subscriptionPlan && !updatedGym.trialActive) {
+        throw new Error("Trial activation was not confirmed. Please retry.");
+      }
+      window.localStorage.setItem("isGymSetup", "true");
+      router.refresh();
       router.push("/dashboard");
     } catch (err) {
       setErrorMessage(

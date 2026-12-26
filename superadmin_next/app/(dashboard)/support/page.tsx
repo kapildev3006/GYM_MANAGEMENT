@@ -52,14 +52,6 @@ export default function SupportPage() {
 
   const loadTickets = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setTickets(PREVIEW_SUPPORT_TICKETS);
-        setSelectedId((prev) => prev ?? PREVIEW_SUPPORT_TICKETS[0]?.id ?? null);
-        setIsPreview(true);
-        return;
-      }
-
       const list = await fetchSupportTickets();
       setTickets(list);
       setSelectedId((prev) =>
@@ -68,9 +60,9 @@ export default function SupportPage() {
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load support tickets",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load support tickets";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setTickets(PREVIEW_SUPPORT_TICKETS);
       setSelectedId((prev) => prev ?? PREVIEW_SUPPORT_TICKETS[0]?.id ?? null);
       setIsPreview(true);

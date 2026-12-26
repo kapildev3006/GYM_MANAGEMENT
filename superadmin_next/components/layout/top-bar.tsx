@@ -22,6 +22,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useTheme } from "@/components/providers/theme-provider";
+import { logoutSuperadminApi } from "@/lib/api";
 import type {
   SuperadminEvent,
   SuperadminGymSearchItem,
@@ -114,10 +115,12 @@ export function TopBar({
       .slice(0, 6);
   }, [gymsDirectory, searchQuery]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logoutSuperadminApi();
     window.localStorage.removeItem("token");
     setOpenMenu(null);
     router.push("/login");
+    router.refresh();
   };
 
   const handleSaveEvent = async (e: React.FormEvent) => {

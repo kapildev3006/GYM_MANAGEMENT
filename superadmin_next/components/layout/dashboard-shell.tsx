@@ -14,12 +14,7 @@ import {
   markAllSuperadminNotificationsRead,
   markSuperadminNotificationRead,
 } from "@/lib/api";
-import {
-  PREVIEW_EVENTS,
-  PREVIEW_GYM_SEARCH,
-  PREVIEW_NOTIFICATIONS,
-  PREVIEW_SUPERADMIN_PROFILE,
-} from "@/lib/preview-data";
+import { PREVIEW_SUPERADMIN_PROFILE } from "@/lib/preview-data";
 import type {
   SuperadminEvent,
   SuperadminGymSearchItem,
@@ -27,24 +22,36 @@ import type {
   SuperadminProfile,
 } from "@/types/superadmin";
 
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+interface DashboardShellProps {
+  children: React.ReactNode;
+  initialProfile?: SuperadminProfile | null;
+  initialNotifications?: SuperadminNotification[];
+  initialEvents?: SuperadminEvent[];
+  initialGymsDirectory?: SuperadminGymSearchItem[];
+}
+
+export function DashboardShell({
+  children,
+  initialProfile = null,
+  initialNotifications = [],
+  initialEvents = [],
+  initialGymsDirectory = [],
+}: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profile, setProfile] = useState<SuperadminProfile>(
-    PREVIEW_SUPERADMIN_PROFILE,
+    initialProfile ?? PREVIEW_SUPERADMIN_PROFILE,
   );
   const [notifications, setNotifications] = useState<SuperadminNotification[]>(
-    PREVIEW_NOTIFICATIONS,
+    initialNotifications,
   );
-  const [events, setEvents] = useState<SuperadminEvent[]>(PREVIEW_EVENTS);
+  const [events, setEvents] = useState<SuperadminEvent[]>(initialEvents);
   const [gymsDirectory, setGymsDirectory] =
-    useState<SuperadminGymSearchItem[]>(PREVIEW_GYM_SEARCH);
+    useState<SuperadminGymSearchItem[]>(initialGymsDirectory);
 
   useEffect(() => {
     let active = true;
     const loadShellData = async () => {
-      const token = window.localStorage.getItem("token");
-      if (!token) return;
-
+      window.localStorage.removeItem("token");
       const [prof, notifs, evs, gyms] = await Promise.all([
         fetchSuperadminProfile().catch(() => null),
         fetchSuperadminNotifications().catch(() => null),
@@ -93,14 +100,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     date: string,
     color: string,
   ) => {
-    const token = window.localStorage.getItem("token");
-    if (!token) {
-      setEvents((prev) => [
-        ...prev,
-        { id: `local-${Date.now()}`, title, description, date, color },
-      ]);
-      return;
-    }
     const created = await createSuperadminEvent(
       title,
       description,
@@ -118,17 +117,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--background)]">
       {/* Desktop & Tablet Sidebar */}
-      <div className="hidden h-full md:block">
+      <div className="hidden h-full lg:block">
         <Suspense
-          fallback={<div className="h-full w-20 shrink-0 bg-[#161616] lg:w-[260px]" />}
+          fallback={<div className="h-full w-[260px] shrink-0 bg-[#161616]" />}
         >
-          <Sidebar compact />
+          <Sidebar />
         </Suspense>
       </div>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
+        <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
             className="fixed inset-0 bg-black/50"
             onClick={() => setMobileMenuOpen(false)}
@@ -147,7 +146,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
           profile={profile}
@@ -155,12 +154,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           events={events}
           gymsDirectory={gymsDirectory}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onMarkNotificationRead={(id) => void handleMarkRead(id)}
-          onMarkAllNotificationsRead={() => void handleMarkAllRead()}
+          onMarkNotificationRead={handleMarkRead}
+          onMarkAllNotificationsRead={handleMarkAllRead}
           onAddEvent={handleAddEvent}
           onDeleteEvent={handleDeleteEvent}
         />
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-6 lg:px-8">
+        <main className="flex-1 overflow-y-auto px-5 py-3 lg:px-8">
           {children}
         </main>
       </div>

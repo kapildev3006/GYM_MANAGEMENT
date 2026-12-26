@@ -168,10 +168,14 @@ export default function ReportsPage() {
   const handleGenerateCsv = async (title: string) => {
     setGeneratingTitle(title);
     try {
-      const token = window.localStorage.getItem("token");
-      const rows = token
-        ? await fetchSuperadminReportData(title, selectedRange)
-        : getPreviewReportRows(title);
+      let rows: Array<Record<string, unknown>>;
+      let usedPreview = false;
+      try {
+        rows = await fetchSuperadminReportData(title, selectedRange);
+      } catch {
+        rows = getPreviewReportRows(title);
+        usedPreview = true;
+      }
 
       if (rows.length === 0) {
         showToast(`No data found for ${title} in ${selectedRange}`);
@@ -183,9 +187,9 @@ export default function ReportsPage() {
 
       setRecentReports((prev) => [newEntry, ...prev].slice(0, 10));
       showToast(
-        token
-          ? `Downloaded ${title} successfully`
-          : `Downloaded ${title} (Preview Data)`,
+        usedPreview
+          ? `Downloaded ${title} (Preview Data)`
+          : `Downloaded ${title} successfully`,
       );
     } catch (err) {
       showToast(

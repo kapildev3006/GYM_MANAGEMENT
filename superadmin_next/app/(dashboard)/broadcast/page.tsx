@@ -102,16 +102,6 @@ export default function BroadcastPage() {
 
   const loadBroadcastData = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setOwners(PREVIEW_BROADCAST_OWNERS);
-        setSelectedIds(PREVIEW_BROADCAST_OWNERS.map((o) => o.id));
-        setSelectAll(true);
-        setHistory(PREVIEW_BROADCAST_HISTORY);
-        setIsPreview(true);
-        return;
-      }
-
       const [ownersList, historyList] = await Promise.all([
         fetchBroadcastGymOwners(),
         fetchBroadcastHistory(),
@@ -123,9 +113,9 @@ export default function BroadcastPage() {
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load broadcast data",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load broadcast data";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setOwners(PREVIEW_BROADCAST_OWNERS);
       setSelectedIds(PREVIEW_BROADCAST_OWNERS.map((o) => o.id));
       setSelectAll(true);

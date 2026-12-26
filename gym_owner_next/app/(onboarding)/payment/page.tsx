@@ -63,11 +63,17 @@ function PaymentContent() {
     setErrorMessage(null);
 
     try {
-      await subscribePlanApi({
+      const updatedGym = await subscribePlanApi({
         plan,
         billingCycle: billing,
         isTrialActive: false,
       });
+      const confirmedPlan = String(updatedGym.subscriptionPlan ?? "").trim().toLowerCase();
+      if (!confirmedPlan || confirmedPlan === "null" || confirmedPlan === "pending") {
+        throw new Error("Subscription was not confirmed. Please retry.");
+      }
+      window.localStorage.setItem("isGymSetup", "true");
+      router.refresh();
       router.push("/success");
     } catch (err) {
       setErrorMessage(

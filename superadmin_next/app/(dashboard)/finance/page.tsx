@@ -47,20 +47,14 @@ function FinanceContent() {
 
   const loadFinance = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setFinanceData(PREVIEW_FINANCE_DATA);
-        setIsPreview(true);
-        return;
-      }
       const res = await fetchSuperadminFinance();
       setFinanceData(res);
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load finance data",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load finance data";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setFinanceData(PREVIEW_FINANCE_DATA);
       setIsPreview(true);
     } finally {

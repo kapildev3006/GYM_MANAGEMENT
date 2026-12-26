@@ -124,12 +124,15 @@ export const subscribePlan = async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    gym.subscriptionPlan = plan;
-    gym.trialActive = isTrialActive;
+    const normalizedPlan = String(plan).trim();
+    const isTrial = Boolean(isTrialActive);
+
+    gym.subscriptionPlan = normalizedPlan;
+    gym.trialActive = isTrial;
     
     // Add expiry based on billing cycle
     const expiryDate = new Date();
-    let daysToAdd = 30; // default to monthly
+    let daysToAdd = isTrial ? 14 : 30;
     
     if (billingCycle === 'quarterly') {
       daysToAdd = 90;
@@ -141,6 +144,14 @@ export const subscribePlan = async (req: AuthRequest, res: Response): Promise<vo
     gym.subscriptionExpiryDate = expiryDate;
 
     const updatedGym = await gym.save();
+
+    try {
+      const io = require('../services/socket').getIO();
+      io.to(gym._id.toString()).emit('subscription_updated', updatedGym);
+    } catch (socketErr) {
+      console.error('Socket emit error on subscribePlan:', socketErr);
+    }
+
     res.status(200).json(updatedGym);
   } catch (error: any) {
     console.error('Subscribe Plan Error:', error);

@@ -18,20 +18,14 @@ export default function SuperadminDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setData(PREVIEW_DASHBOARD_DATA);
-        setIsPreview(true);
-        return;
-      }
       const stats = await fetchSuperadminDashboard();
       setData(stats);
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load dashboard data",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load dashboard data";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setData(PREVIEW_DASHBOARD_DATA);
       setIsPreview(true);
     } finally {

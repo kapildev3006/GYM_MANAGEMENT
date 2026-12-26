@@ -15,7 +15,8 @@ export type GymSocketEventName =
   | "new_suspension_message"
   | "member_updated"
   | "new_payment"
-  | "attendance_updated";
+  | "attendance_updated"
+  | "subscription_updated";
 
 function emitWindowSocketEvent(name: GymSocketEventName, payload: unknown) {
   if (typeof window === "undefined") return;
@@ -58,6 +59,7 @@ export function getGymSocket(): Socket | null {
       "member_updated",
       "new_payment",
       "attendance_updated",
+      "subscription_updated",
     ];
 
     for (const eventName of forwardedEvents) {

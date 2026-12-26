@@ -25,9 +25,16 @@ async function DashboardLayoutServer({
   }
 
   const { shell } = result;
+  const shellKey = [
+    shell.userData?.user?._id ?? "anon",
+    shell.userData?.gym?.subscriptionPlan ?? "none",
+    String(shell.userData?.gym?.trialActive ?? false),
+    shell.userData?.gym?.subscriptionExpiryDate ?? "none",
+  ].join("|");
 
   return (
     <DashboardShell
+      key={shellKey}
       initialAuthStatus={shell.authStatus}
       initialUserData={shell.userData}
       initialEvents={shell.events}

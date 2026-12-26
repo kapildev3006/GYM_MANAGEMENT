@@ -35,20 +35,14 @@ export default function AnalyticsPage() {
 
   const loadAnalytics = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setData(PREVIEW_DASHBOARD_DATA);
-        setIsPreview(true);
-        return;
-      }
       const stats = await fetchSuperadminDashboard();
       setData(stats);
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load analytics data",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load analytics data";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setData(PREVIEW_DASHBOARD_DATA);
       setIsPreview(true);
     } finally {

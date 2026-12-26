@@ -46,20 +46,14 @@ export default function SubscriptionsPage() {
 
   const loadSubscriptions = useCallback(async () => {
     try {
-      const token = window.localStorage.getItem("token");
-      if (!token) {
-        setGyms(PREVIEW_GYMS_LIST);
-        setIsPreview(true);
-        return;
-      }
       const list = await fetchAllGyms();
       setGyms(list);
       setIsPreview(false);
       setErrorMessage(null);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load subscriptions",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Failed to load subscriptions";
+      setErrorMessage(msg === "NO_TOKEN" ? null : msg);
       setGyms(PREVIEW_GYMS_LIST);
       setIsPreview(true);
     } finally {

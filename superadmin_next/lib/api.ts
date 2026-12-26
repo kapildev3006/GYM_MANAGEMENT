@@ -17,27 +17,154 @@ import type {
   TwoFactorSetupResponse,
 } from "@/types/superadmin";
 
-function getToken(): string | null {
+function getLegacyToken(): string | null {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem("token");
 }
 
-function authHeaders(token: string): HeadersInit {
-  return {
-    Authorization: `Bearer ${token}`,
-    "Content-Type": "application/json",
-  };
+async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const legacyToken = getLegacyToken();
+  if (legacyToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${legacyToken}`);
+  }
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+  return fetch(`${env.apiUrl}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+    cache: "no-store",
+  });
+}
+
+async function extractErrorMessage(
+  res: Response,
+  fallback: string,
+): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return fallback;
+    const parsed = JSON.parse(text) as { message?: string };
+    return parsed.message || text;
+  } catch {
+    return fallback;
+  }
+}
+
+async function throwApiError(res: Response, fallback: string): Promise<never> {
+  if (res.status === 401) {
+    throw new Error("NO_TOKEN");
+  }
+  throw new Error(await extractErrorMessage(res, fallback));
+}
+
+export interface SuperadminLoginResponse {
+  _id?: string;
+  name?: string;
+  email?: string;
+  profileImage?: string;
+  role?: string;
+  authenticated?: boolean;
+  requires2FA?: boolean;
+  userId?: string;
+  method?: string;
+  message?: string;
+}
+
+export async function loginSuperadminApi(
+  email: string,
+  password: string,
+): Promise<SuperadminLoginResponse> {
+  const res = await apiFetch("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  const data = (await res.json().catch(() => ({}))) as SuperadminLoginResponse;
+  if (!res.ok) {
+    throw new Error(data.message || `Login failed (${res.status})`);
+  }
+  if (!data.requires2FA && data.role && data.role !== "superadmin") {
+    throw new Error("Access denied. Superadmin privileges required.");
+  }
+  return data;
+}
+
+export async function verifySuperadmin2FAApi(
+  userId: string,
+  code: string,
+): Promise<SuperadminLoginResponse> {
+  const res = await apiFetch("/auth/verify-2fa", {
+    method: "POST",
+    body: JSON.stringify({ userId, code }),
+  });
+  const data = (await res.json().catch(() => ({}))) as SuperadminLoginResponse;
+  if (!res.ok) {
+    throw new Error(data.message || `Verification failed (${res.status})`);
+  }
+  if (data.role && data.role !== "superadmin") {
+    throw new Error("Access denied. Superadmin privileges required.");
+  }
+  return data;
+}
+
+export async function sendSuperadminFallback2FAApi(
+  userId: string,
+): Promise<{ message?: string }> {
+  const res = await apiFetch("/auth/send-fallback-2fa", {
+    method: "POST",
+    body: JSON.stringify({ userId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) {
+    throw new Error(data.message || `Failed to send fallback code (${res.status})`);
+  }
+  return data;
+}
+
+export async function logoutSuperadminApi(): Promise<void> {
+  await apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
+}
+
+export async function forgotSuperadminPasswordApi(email: string): Promise<void> {
+  const res = await apiFetch("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) {
+    throw new Error(data.message || `Failed to send reset code (${res.status})`);
+  }
+}
+
+export async function resetSuperadminPasswordApi(params: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<void> {
+  const res = await apiFetch("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) {
+    throw new Error(data.message || `Failed to reset password (${res.status})`);
+  }
 }
 
 export async function fetchSuperadminProfile(): Promise<SuperadminProfile> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Failed to fetch profile (${res.status})`);
+  const res = await apiFetch("/auth/me");
+  if (!res.ok) {
+    await throwApiError(res, `Failed to fetch profile (${res.status})`);
+  }
   const data = (await res.json()) as { user?: Record<string, unknown> };
   const u = data.user ?? {};
   const rawSettings =
@@ -79,14 +206,10 @@ export async function fetchSuperadminProfile(): Promise<SuperadminProfile> {
 }
 
 export async function fetchSuperadminDashboard(): Promise<SuperadminDashboardData> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/dashboard`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Failed to load dashboard (${res.status})`);
+  const res = await apiFetch("/superadmin/dashboard");
+  if (!res.ok) {
+    await throwApiError(res, `Failed to load dashboard (${res.status})`);
+  }
   const raw = (await res.json()) as Record<string, unknown>;
 
   const rawStatus = (raw.gymStatus ?? {}) as Record<string, unknown>;
@@ -178,15 +301,9 @@ export async function fetchSuperadminGymsSearch(): Promise<
 }
 
 export async function fetchAllGyms(): Promise<SuperadminGymRow[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/gyms`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/superadmin/gyms");
   if (!res.ok) {
-    throw new Error(`Failed to fetch gyms (${res.status})`);
+    await throwApiError(res, `Failed to fetch gyms (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -194,10 +311,8 @@ export async function fetchAllGyms(): Promise<SuperadminGymRow[]> {
   if (!Array.isArray(data)) return [];
   return data.map((g) => {
     const gymName = String(g.gymName ?? g.name ?? "Unknown");
-    const fallbackInitials = gymName
-      .trim()
-      .slice(0, 2)
-      .toUpperCase() || "G";
+    const fallbackInitials =
+      gymName.trim().slice(0, 2).toUpperCase() || "G";
     return {
       id: String(g.id ?? g._id ?? ""),
       initials: String(g.initials ?? fallbackInitials),
@@ -216,49 +331,35 @@ export async function fetchAllGyms(): Promise<SuperadminGymRow[]> {
 }
 
 export async function suspendGymOwnerApi(gymId: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-  const res = await fetch(
-    `${env.apiUrl}/superadmin/gyms/${encodeURIComponent(gymId)}/suspend`,
+  const res = await apiFetch(
+    `/superadmin/gyms/${encodeURIComponent(gymId)}/suspend`,
     {
       method: "PUT",
-      headers: authHeaders(token),
       body: JSON.stringify({}),
     },
   );
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Failed to suspend gym (${res.status})`);
+    await throwApiError(res, `Failed to suspend gym (${res.status})`);
   }
 }
 
 export async function reactivateGymOwnerApi(gymId: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-  const res = await fetch(
-    `${env.apiUrl}/superadmin/gyms/${encodeURIComponent(gymId)}/reactivate`,
+  const res = await apiFetch(
+    `/superadmin/gyms/${encodeURIComponent(gymId)}/reactivate`,
     {
       method: "PUT",
-      headers: authHeaders(token),
       body: JSON.stringify({}),
     },
   );
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Failed to reactivate gym (${res.status})`);
+    await throwApiError(res, `Failed to reactivate gym (${res.status})`);
   }
 }
 
 export async function fetchSuperadminFinance(): Promise<SuperadminFinanceData> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/finance`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/superadmin/finance");
   if (!res.ok) {
-    throw new Error(`Failed to fetch finance stats (${res.status})`);
+    await throwApiError(res, `Failed to fetch finance stats (${res.status})`);
   }
   const raw = (await res.json()) as Record<string, unknown>;
   const rawPayments = Array.isArray(raw.recentPayments)
@@ -310,16 +411,10 @@ export async function fetchSuperadminReportData(
   type: string,
   range: string,
 ): Promise<Array<Record<string, unknown>>> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const params = new URLSearchParams({ type, range });
-  const res = await fetch(`${env.apiUrl}/superadmin/reports?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch(`/superadmin/reports?${params.toString()}`);
   if (!res.ok) {
-    throw new Error(`Failed to fetch report (${res.status})`);
+    await throwApiError(res, `Failed to fetch report (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -343,15 +438,9 @@ function mapSupportMessage(
 }
 
 export async function fetchSupportTickets(): Promise<SupportTicket[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/support/suspensions`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/support/suspensions");
   if (!res.ok) {
-    throw new Error(`Failed to load support tickets (${res.status})`);
+    await throwApiError(res, `Failed to load support tickets (${res.status})`);
   }
 
   const users = (await res.json().catch(() => [])) as Array<
@@ -365,12 +454,8 @@ export async function fetchSupportTickets(): Promise<SupportTicket[]> {
       .map(async (u) => {
         const suspensionId = String(u.suspensionId);
         const ownerName = String(u.name ?? "Gym Owner");
-        const msgRes = await fetch(
-          `${env.apiUrl}/support/suspensions/${encodeURIComponent(suspensionId)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: "no-store",
-          },
+        const msgRes = await apiFetch(
+          `/support/suspensions/${encodeURIComponent(suspensionId)}`,
         );
         const rawMsgs = msgRes.ok
           ? ((await msgRes.json().catch(() => [])) as Array<
@@ -399,32 +484,26 @@ export async function sendSupportTicketMessage(
   suspensionId: string,
   message: string,
 ): Promise<SupportChatMessage> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(
-    `${env.apiUrl}/support/suspensions/${encodeURIComponent(suspensionId)}`,
+  const res = await apiFetch(
+    `/support/suspensions/${encodeURIComponent(suspensionId)}`,
     {
       method: "POST",
-      headers: authHeaders(token),
       body: JSON.stringify({ message }),
     },
   );
   if (!res.ok) {
-    throw new Error(`Failed to send reply (${res.status})`);
+    await throwApiError(res, `Failed to send reply (${res.status})`);
   }
   const data = (await res.json()) as Record<string, unknown>;
   return mapSupportMessage(data, "Superadmin");
 }
 
 export async function markSupportTicketRead(suspensionId: string): Promise<void> {
-  const token = getToken();
-  if (!token || !suspensionId) return;
-  await fetch(
-    `${env.apiUrl}/support/suspensions/${encodeURIComponent(suspensionId)}/read`,
+  if (!suspensionId) return;
+  await apiFetch(
+    `/support/suspensions/${encodeURIComponent(suspensionId)}/read`,
     {
       method: "PUT",
-      headers: authHeaders(token),
       body: JSON.stringify({}),
     },
   );
@@ -433,31 +512,19 @@ export async function markSupportTicketRead(suspensionId: string): Promise<void>
 export async function clearSupportTicketChat(
   suspensionId: string,
 ): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(
-    `${env.apiUrl}/support/suspensions/${encodeURIComponent(suspensionId)}/messages`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    },
+  const res = await apiFetch(
+    `/support/suspensions/${encodeURIComponent(suspensionId)}/messages`,
+    { method: "DELETE" },
   );
   if (!res.ok) {
-    throw new Error(`Failed to clear chat (${res.status})`);
+    await throwApiError(res, `Failed to clear chat (${res.status})`);
   }
 }
 
 export async function fetchBroadcastGymOwners(): Promise<BroadcastGymOwner[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/gym-owners`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/superadmin/gym-owners");
   if (!res.ok) {
-    throw new Error(`Failed to load gym owners (${res.status})`);
+    await throwApiError(res, `Failed to load gym owners (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -476,19 +543,12 @@ export async function sendSuperadminBroadcast(params: {
   message: string;
   recipientIds: string[];
 }): Promise<BroadcastHistoryItem> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/broadcast`, {
+  const res = await apiFetch("/superadmin/broadcast", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    const errBody = (await res.json().catch(() => ({}))) as {
-      message?: string;
-    };
-    throw new Error(errBody.message || `Failed to send broadcast (${res.status})`);
+    await throwApiError(res, `Failed to send broadcast (${res.status})`);
   }
   const b = (await res.json()) as Record<string, unknown>;
   return {
@@ -503,15 +563,9 @@ export async function sendSuperadminBroadcast(params: {
 }
 
 export async function fetchBroadcastHistory(): Promise<BroadcastHistoryItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/broadcasts`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/superadmin/broadcasts");
   if (!res.ok) {
-    throw new Error(`Failed to fetch broadcast history (${res.status})`);
+    await throwApiError(res, `Failed to fetch broadcast history (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -531,18 +585,11 @@ export async function fetchBroadcastHistory(): Promise<BroadcastHistoryItem[]> {
 export async function fetchBroadcastStatus(
   broadcastId: string,
 ): Promise<BroadcastStatusItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(
-    `${env.apiUrl}/superadmin/broadcasts/${encodeURIComponent(broadcastId)}/status`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    },
+  const res = await apiFetch(
+    `/superadmin/broadcasts/${encodeURIComponent(broadcastId)}/status`,
   );
   if (!res.ok) {
-    throw new Error(`Failed to fetch broadcast status (${res.status})`);
+    await throwApiError(res, `Failed to fetch broadcast status (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -560,12 +607,8 @@ export async function fetchBroadcastStatus(
 export async function updateSuperadminSettingsApi(
   settings: Partial<SuperadminSettings>,
 ): Promise<SuperadminSettings> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/superadmin/settings`, {
+  const res = await apiFetch("/superadmin/settings", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(settings),
   });
   const body = (await res.json().catch(() => ({}))) as {
@@ -607,12 +650,8 @@ export async function updateSuperadminSettingsApi(
 }
 
 export async function setup2FAApi(): Promise<TwoFactorSetupResponse> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/setup`, {
+  const res = await apiFetch("/auth/2fa/setup", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ method: "app" }),
   });
   const body = (await res.json().catch(() => ({}))) as {
@@ -630,12 +669,8 @@ export async function setup2FAApi(): Promise<TwoFactorSetupResponse> {
 }
 
 export async function verify2FASetupApi(code: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/verify-setup`, {
+  const res = await apiFetch("/auth/2fa/verify-setup", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ code }),
   });
   const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -648,12 +683,8 @@ export async function disable2FAApi(
   method: "password" | "otp",
   code: string,
 ): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/2fa/disable`, {
+  const res = await apiFetch("/auth/2fa/disable", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ method, code }),
   });
   const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -663,15 +694,9 @@ export async function disable2FAApi(
 }
 
 export async function fetchActiveSessionsApi(): Promise<ActiveSessionItem[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/sessions`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/auth/sessions");
   if (!res.ok) {
-    throw new Error(`Failed to fetch active sessions (${res.status})`);
+    await throwApiError(res, `Failed to fetch active sessions (${res.status})`);
   }
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -686,15 +711,9 @@ export async function fetchActiveSessionsApi(): Promise<ActiveSessionItem[]> {
 }
 
 export async function revokeSessionApi(sessionId: string): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(
-    `${env.apiUrl}/auth/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    },
+  const res = await apiFetch(
+    `/auth/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
   );
   const body = (await res.json().catch(() => ({}))) as { message?: string };
   if (!res.ok) {
@@ -705,13 +724,7 @@ export async function revokeSessionApi(sessionId: string): Promise<void> {
 export async function fetchSuperadminNotifications(): Promise<
   SuperadminNotification[]
 > {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/notifications`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/notifications");
   if (!res.ok) return [];
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -735,33 +748,22 @@ export async function fetchSuperadminNotifications(): Promise<
 }
 
 export async function markSuperadminNotificationRead(id: string): Promise<void> {
-  const token = getToken();
-  if (!token || !id) return;
-  await fetch(`${env.apiUrl}/notifications/${id}/read`, {
+  if (!id) return;
+  await apiFetch(`/notifications/${id}/read`, {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({}),
   });
 }
 
 export async function markAllSuperadminNotificationsRead(): Promise<void> {
-  const token = getToken();
-  if (!token) return;
-  await fetch(`${env.apiUrl}/notifications/read-all`, {
+  await apiFetch("/notifications/read-all", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({}),
   });
 }
 
 export async function fetchSuperadminEvents(): Promise<SuperadminEvent[]> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/events`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await apiFetch("/events");
   if (!res.ok) return [];
   const data = (await res.json().catch(() => [])) as Array<
     Record<string, unknown>
@@ -782,15 +784,13 @@ export async function createSuperadminEvent(
   date: string,
   color = "#3B82F6",
 ): Promise<SuperadminEvent> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/events`, {
+  const res = await apiFetch("/events", {
     method: "POST",
-    headers: authHeaders(token),
     body: JSON.stringify({ title, description, date, color }),
   });
-  if (!res.ok) throw new Error(`Failed to create event (${res.status})`);
+  if (!res.ok) {
+    await throwApiError(res, `Failed to create event (${res.status})`);
+  }
   const ev = (await res.json()) as Record<string, unknown>;
   return {
     id: String(ev._id ?? ev.id ?? Date.now()),
@@ -802,12 +802,8 @@ export async function createSuperadminEvent(
 }
 
 export async function deleteSuperadminEvent(id: string): Promise<void> {
-  const token = getToken();
-  if (!token || !id) return;
-  await fetch(`${env.apiUrl}/events/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  if (!id) return;
+  await apiFetch(`/events/${id}`, { method: "DELETE" });
 }
 
 export async function updateSuperadminProfileApi(payload: {
@@ -815,12 +811,8 @@ export async function updateSuperadminProfileApi(payload: {
   email: string;
   phone: string;
 }): Promise<Partial<SuperadminProfile>> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/profile`, {
+  const res = await apiFetch("/auth/profile", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify({
       name: payload.fullName,
       email: payload.email,
@@ -848,12 +840,8 @@ export async function updateSuperadminPasswordApi(payload: {
   currentPassword: string;
   newPassword: string;
 }): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/password`, {
+  const res = await apiFetch("/auth/password", {
     method: "PUT",
-    headers: authHeaders(token),
     body: JSON.stringify(payload),
   });
   const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -867,15 +855,11 @@ export async function updateSuperadminPasswordApi(payload: {
 export async function uploadSuperadminAvatarApi(
   blob: Blob,
 ): Promise<string | null> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
   const formData = new FormData();
   formData.append("profileImage", blob, "avatar.png");
 
-  const res = await fetch(`${env.apiUrl}/auth/profile-image`, {
+  const res = await apiFetch("/auth/profile-image", {
     method: "PUT",
-    headers: { Authorization: `Bearer ${token}` },
     body: formData,
   });
   const body = (await res.json().catch(() => ({}))) as {
@@ -892,12 +876,8 @@ export async function uploadSuperadminAvatarApi(
 }
 
 export async function deleteSuperadminAvatarApi(): Promise<void> {
-  const token = getToken();
-  if (!token) throw new Error("NO_TOKEN");
-
-  const res = await fetch(`${env.apiUrl}/auth/profile-image`, {
+  const res = await apiFetch("/auth/profile-image", {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
   });
   const body = (await res.json().catch(() => ({}))) as { message?: string };
   if (!res.ok) {
