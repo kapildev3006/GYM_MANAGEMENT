@@ -1,9 +1,35 @@
-# Ignore environment files
+# Environment files (keep .env.example allowed)
 .env
+.env.local
+.env.development
+.env.test
+.env.production
+**/.env
+**/.env.*
+!**/.env.example
 
-# Ignore credentials file
+# Credential files, keys, and Android keystores
 credential.txt
+credentials.txt
+**/credential.txt
+**/credentials.txt
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pem
+**/*.key
+*serviceAccount*.json
+google-services.json
+GoogleService-Info.plist
 
-# Ignore flutter gym_owner_web and superadmin_web
+# Legacy Flutter web apps excluded from active Next.js workspace
 /gym_owner_web/
 /superadmin_web/
+
+# Dependencies & build/cache outputs
+**/node_modules/
+**/.next/
+**/dist/
+**/.dart_tool/
+*.log

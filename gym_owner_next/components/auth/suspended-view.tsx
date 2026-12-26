@@ -7,13 +7,12 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, LogOut, Send } from "lucide-react";
 import {
   fetchPublicSuspensionMessages,
-  logoutApi,
   sendPublicSuspensionMessage,
 } from "@/lib/api";
+import { performClientLogout } from "@/lib/auth-client";
 import {
   joinSuspensionSocketRoom,
   subscribeGymSocketEvent,
@@ -25,7 +24,6 @@ interface SuspendedViewProps {
 }
 
 export function SuspendedView({ suspensionId = "" }: SuspendedViewProps) {
-  const router = useRouter();
   const trimmedId = suspensionId.trim();
 
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -108,9 +106,7 @@ export function SuspendedView({ suspensionId = "" }: SuspendedViewProps) {
   }, [messages.length]);
 
   const handleExitToLogin = async () => {
-    await logoutApi();
-    window.localStorage.removeItem("token");
-    router.push("/login");
+    await performClientLogout("/login");
   };
 
   const handleSendMessage = async (e: FormEvent) => {
@@ -200,19 +196,17 @@ export function SuspendedView({ suspensionId = "" }: SuspendedViewProps) {
                       className={`flex ${isSuperadmin ? "justify-start" : "justify-end"}`}
                     >
                       <div
-                        className={`max-w-[82%] rounded-xl border px-4 py-3 ${
-                          isSuperadmin
-                            ? "border-white/10 bg-[#2A2A2A] text-white"
-                            : "border-[#CFFF50]/50 bg-[#CFFF50]/20 text-[#CFFF50]"
-                        }`}
+                        className={`max-w-[82%] rounded-xl border px-4 py-3 ${isSuperadmin
+                          ? "border-white/10 bg-[#2A2A2A] text-white"
+                          : "border-[#CFFF50]/50 bg-[#CFFF50]/20 text-[#CFFF50]"
+                          }`}
                       >
                         <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">
                           {msg.message}
                         </p>
                         <p
-                          className={`mt-1 text-[10px] text-white/55 ${
-                            isSuperadmin ? "text-left" : "text-right"
-                          }`}
+                          className={`mt-1 text-[10px] text-white/55 ${isSuperadmin ? "text-left" : "text-right"
+                            }`}
                         >
                           {isSuperadmin ? "Superadmin Support" : "You"}
                         </p>

@@ -24,12 +24,13 @@ import {
   markMemberMessagesAsRead,
 } from '../controllers/member.support.controller';
 import { protectMember } from '../middlewares/member.auth.middleware';
+import { authRateLimiter, otpAndResetRateLimiter } from '../middlewares/rateLimit.middleware';
 
 const router = express.Router();
 
-router.post('/login', login);
-router.post('/forgot-password', forgotPassword);
-router.post('/reset-password', verifyOtpAndResetPassword);
+router.post('/login', authRateLimiter, login);
+router.post('/forgot-password', otpAndResetRateLimiter, forgotPassword);
+router.post('/reset-password', otpAndResetRateLimiter, verifyOtpAndResetPassword);
 router.get('/reset-password-page', renderResetPasswordPage);
 router.post('/change-password', protectMember as any, changePassword as any);
 router.get('/profile', protectMember as any, getProfile as any);

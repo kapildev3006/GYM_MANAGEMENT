@@ -7,10 +7,15 @@ dotenv.config();
 
 const publicKey = process.env.VAPID_PUBLIC_KEY || '';
 const privateKey = process.env.VAPID_PRIVATE_KEY || '';
+const vapidSubject =
+  process.env.VAPID_SUBJECT?.trim() ||
+  (process.env.EMAIL_USER?.trim()
+    ? `mailto:${process.env.EMAIL_USER.trim()}`
+    : 'mailto:noreply@example.com');
 
 if (publicKey && privateKey) {
   webpush.setVapidDetails(
-    'mailto:gymcrm.noreply@gmail.com', // Using the email from .env
+    vapidSubject,
     publicKey,
     privateKey
   );

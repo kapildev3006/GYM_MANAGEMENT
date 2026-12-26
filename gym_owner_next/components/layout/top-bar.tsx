@@ -19,10 +19,9 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/components/providers/theme-provider";
-import { logoutApi } from "@/lib/api";
+import { performClientLogout } from "@/lib/auth-client";
 import { env } from "@/lib/env";
 import { formatTimeAgo } from "@/lib/plan-status";
-import { disconnectGymSocket } from "@/lib/socket";
 import type {
   EventItem,
   NotificationItem,
@@ -118,11 +117,7 @@ export function TopBar({
   };
 
   const handleLogout = async () => {
-    await logoutApi();
-    window.localStorage.removeItem("token");
-    window.localStorage.removeItem("isGymSetup");
-    disconnectGymSocket();
-    router.push("/login");
+    await performClientLogout("/login");
   };
 
   return (

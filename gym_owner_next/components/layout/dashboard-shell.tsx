@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import { ProtectedSessionGuard } from "@/components/auth/protected-session-guard";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
 import {
@@ -13,13 +14,12 @@ import {
   fetchEvents,
   fetchNotifications,
   fetchSearchDirectory,
-  logoutApi,
   markNotificationRead,
 } from "@/lib/api";
+import { clearClientAuthState, performClientLogout } from "@/lib/auth-client";
 import { computePlanStatus } from "@/lib/plan-status";
 import {
   connectGymRooms,
-  disconnectGymSocket,
   subscribeGymSocketEvent,
 } from "@/lib/socket";
 import type { EventItem, NotificationItem, SearchEntity, UserData } from "@/types/dashboard";
@@ -50,21 +50,41 @@ export function DashboardShell({
   );
   const [searchDirectory, setSearchDirectory] = useState<SearchEntity[]>([]);
 
+  const handleSessionRevalidated = useCallback((freshUser: UserData) => {
+    setUserData(freshUser);
+    connectGymRooms([freshUser.user?._id, freshUser.gym?._id]);
+  }, []);
+
   useEffect(() => {
     let active = true;
     const loadShellData = async () => {
       if (initialAuthStatus === "unauthorized") {
-        await logoutApi();
-        window.localStorage.removeItem("token");
-        disconnectGymSocket();
-        router.replace("/login");
+        setUserData(null);
+        setEvents([]);
+        setNotifications([]);
+        setSearchDirectory([]);
+        await performClientLogout("/login");
         return;
       }
 
       if (initialAuthStatus === "authenticated" && initialUserData) {
         connectGymRooms([initialUserData.user?._id, initialUserData.gym?._id]);
         const [freshUser, dir] = await Promise.all([
-          fetchCurrentUserStrict().catch(() => null),
+          fetchCurrentUserStrict().catch((err) => {
+            if (err instanceof AuthSessionError) {
+              if (err.status === 403 && err.isSuspended) {
+                clearClientAuthState();
+                window.location.replace(
+                  err.suspensionId
+                    ? `/suspended/${err.suspensionId}`
+                    : "/login",
+                );
+              } else if (err.status === 401 || err.status === 403) {
+                void performClientLogout("/login");
+              }
+            }
+            return null;
+          }),
           fetchSearchDirectory().catch(() => []),
         ]);
         if (!active) return;
@@ -89,9 +109,8 @@ export function DashboardShell({
         if (!active) return;
         if (err instanceof AuthSessionError) {
           if (err.status === 403 && err.isSuspended) {
-            window.localStorage.removeItem("token");
-            disconnectGymSocket();
-            router.replace(
+            clearClientAuthState();
+            window.location.replace(
               err.suspensionId
                 ? `/suspended/${err.suspensionId}`
                 : "/login",
@@ -99,9 +118,7 @@ export function DashboardShell({
             return;
           }
           if (err.status === 401) {
-            window.localStorage.removeItem("token");
-            disconnectGymSocket();
-            router.replace("/login");
+            await performClientLogout("/login");
             return;
           }
         }
@@ -109,10 +126,7 @@ export function DashboardShell({
 
       if (!active) return;
       if (!user) {
-        await logoutApi();
-        window.localStorage.removeItem("token");
-        disconnectGymSocket();
-        router.replace("/login");
+        await performClientLogout("/login");
         return;
       }
 
@@ -142,9 +156,9 @@ export function DashboardShell({
       if (!active) return;
       if (name === "account_suspended") {
         const data = (payload ?? {}) as { suspensionId?: string };
-        window.localStorage.removeItem("token");
-        disconnectGymSocket();
-        router.replace(
+        setUserData(null);
+        clearClientAuthState();
+        window.location.replace(
           data.suspensionId
             ? `/suspended/${data.suspensionId}`
             : "/login",
@@ -180,7 +194,7 @@ export function DashboardShell({
               router.refresh();
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     });
 
@@ -222,90 +236,92 @@ export function DashboardShell({
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--background)]">
-      {/* Desktop Sidebar */}
-      <div className="hidden h-full lg:block">
-        <Suspense fallback={<div className="h-full w-[260px] shrink-0 bg-[#161616]" />}>
-          <Sidebar
-            appName="FitZone"
-            unreadNotifications={unreadNotifications}
-            planStatus={planStatus}
-            onUpgradeClick={() => setUpgradeDialogOpen(true)}
-          />
-        </Suspense>
-      </div>
-
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative z-10 h-full">
-            <button
-              type="button"
-              aria-label="Close menu"
-              onClick={() => setMobileMenuOpen(false)}
-              className="absolute top-4 right-3 z-20 rounded-full p-1 text-white/70 hover:bg-white/10"
-            >
-              <X className="h-5 w-5" />
-            </button>
+    <ProtectedSessionGuard onSessionRevalidated={handleSessionRevalidated}>
+      <div className="flex h-screen overflow-hidden bg-[var(--background)]">
+        {/* Desktop Sidebar */}
+        <div className="hidden h-full lg:block">
+          <Suspense fallback={<div className="h-full w-[260px] shrink-0 bg-[#161616]" />}>
             <Sidebar
               appName="FitZone"
               unreadNotifications={unreadNotifications}
               planStatus={planStatus}
               onUpgradeClick={() => setUpgradeDialogOpen(true)}
-              onNavigate={() => setMobileMenuOpen(false)}
             />
-          </div>
+          </Suspense>
         </div>
-      )}
 
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <TopBar
-          userData={userData}
-          events={events}
-          notifications={notifications}
-          supportMessages={[]}
-          searchDirectory={searchDirectory}
-          requiresUpgrade={planStatus.requiresUpgrade}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onMarkNotificationRead={handleMarkRead}
-          onAddEvent={handleAddEvent}
-          onRequireUpgrade={() => setUpgradeDialogOpen(true)}
-        />
-        <main className="flex-1 overflow-y-auto">{children}</main>
-      </div>
-
-      {/* Upgrade Required Dialog */}
-      {upgradeDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#161616] p-6 text-white shadow-xl">
-            <h2 className="text-lg font-bold">Upgrade Required</h2>
-            <p className="mt-2 text-sm text-white/70">
-              Your trial has ended. Please upgrade your plan to access this feature.
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <div
+              className="fixed inset-0 bg-black/50"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div className="relative z-10 h-full">
               <button
                 type="button"
-                onClick={() => setUpgradeDialogOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm text-white/60 hover:bg-white/5"
+                aria-label="Close menu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="absolute top-4 right-3 z-20 rounded-full p-1 text-white/70 hover:bg-white/10"
               >
-                Cancel
+                <X className="h-5 w-5" />
               </button>
-              <Link
-                href="/choose-plan"
-                onClick={() => setUpgradeDialogOpen(false)}
-                className="rounded-lg bg-[#CFFF50] px-4 py-2 text-sm font-bold text-black hover:opacity-90"
-              >
-                Upgrade Plan
-              </Link>
+              <Sidebar
+                appName="FitZone"
+                unreadNotifications={unreadNotifications}
+                planStatus={planStatus}
+                onUpgradeClick={() => setUpgradeDialogOpen(true)}
+                onNavigate={() => setMobileMenuOpen(false)}
+              />
             </div>
           </div>
+        )}
+
+        {/* Main Column */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <TopBar
+            userData={userData}
+            events={events}
+            notifications={notifications}
+            supportMessages={[]}
+            searchDirectory={searchDirectory}
+            requiresUpgrade={planStatus.requiresUpgrade}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onMarkNotificationRead={handleMarkRead}
+            onAddEvent={handleAddEvent}
+            onRequireUpgrade={() => setUpgradeDialogOpen(true)}
+          />
+          <main className="flex-1 overflow-y-auto">{children}</main>
         </div>
-      )}
-    </div>
+
+        {/* Upgrade Required Dialog */}
+        {upgradeDialogOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#161616] p-6 text-white shadow-xl">
+              <h2 className="text-lg font-bold">Upgrade Required</h2>
+              <p className="mt-2 text-sm text-white/70">
+                Your trial has ended. Please upgrade your plan to access this feature.
+              </p>
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setUpgradeDialogOpen(false)}
+                  className="rounded-lg px-4 py-2 text-sm text-white/60 hover:bg-white/5"
+                >
+                  Cancel
+                </button>
+                <Link
+                  href="/choose-plan"
+                  onClick={() => setUpgradeDialogOpen(false)}
+                  className="rounded-lg bg-[#CFFF50] px-4 py-2 text-sm font-bold text-black hover:opacity-90"
+                >
+                  Upgrade Plan
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </ProtectedSessionGuard>
   );
 }

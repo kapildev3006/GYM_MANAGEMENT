@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import Member from '../models/Member.model';
 
+import { getJwtSecret } from '../utils/jwt';
+
 export interface MemberAuthRequest extends Request {
   member?: any;
 }
@@ -14,7 +16,7 @@ export const protectMember = async (req: MemberAuthRequest, res: Response, next:
       token = req.headers.authorization.split(' ')[1];
       if (!token) throw new Error('Token is undefined');
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_fallback') as any;
+      const decoded = jwt.verify(token, getJwtSecret()) as any;
 
       req.member = await Member.findById(decoded.id).select('-password');
       

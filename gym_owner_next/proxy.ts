@@ -33,26 +33,69 @@ function isProtectedPath(pathname: string): boolean {
   );
 }
 
+function getClearedCookieOptions() {
+  const domain = process.env.AUTH_COOKIE_DOMAIN?.trim();
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 0,
+    expires: new Date(0),
+    ...(domain ? { domain } : {}),
+  };
+}
+
+function applyNoStoreHeaders(res: NextResponse): NextResponse {
+  res.headers.set(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, private, max-age=0",
+  );
+  res.headers.set("Pragma", "no-cache");
+  res.headers.set("Expires", "0");
+  res.headers.set("Vary", "Cookie, Authorization");
+  return res;
+}
+
 /**
- * Enforces presence of the session cookie on protected routes before SSR runs
- * and forwards the canonical request pathname to server layout guards.
+ * Enforces presence of the session cookie on protected routes before SSR runs,
+ * prevents browser/bfcache caching of protected documents, and forwards the
+ * canonical request pathname to server layout guards.
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const token = request.cookies.get(AUTH_COOKIE_NAME)?.value?.trim();
+  const rawCookie = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+  const token = rawCookie?.trim();
 
   if (isProtectedPath(pathname) && !token) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const redirectRes = NextResponse.redirect(new URL("/login", request.url));
+    if (rawCookie !== undefined) {
+      redirectRes.cookies.set(AUTH_COOKIE_NAME, "", getClearedCookieOptions());
+    }
+    return applyNoStoreHeaders(redirectRes);
   }
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pathname", pathname);
 
-  return NextResponse.next({
+  const response = NextResponse.next({
     request: {
       headers: requestHeaders,
     },
   });
+
+  if (
+    isProtectedPath(pathname) ||
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname.startsWith("/verify-email") ||
+    pathname.startsWith("/suspended")
+  ) {
+    applyNoStoreHeaders(response);
+  }
+
+  return response;
 }
 
 export const config = {

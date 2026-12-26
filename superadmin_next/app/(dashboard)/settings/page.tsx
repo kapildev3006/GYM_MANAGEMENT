@@ -268,7 +268,7 @@ export default function SettingsPage() {
         if (isPreview) {
           setSetupData({
             qrCodeUrl: PREVIEW_QR_SVG,
-            secret: "JBSW Y3DP EHPK 3PXP",
+            secret: "PREVIEW-2FA-SAMPLE",
           });
         } else {
           const data = await setup2FAApi();

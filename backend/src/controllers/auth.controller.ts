@@ -1,21 +1,30 @@
 import { Request, Response } from 'express';
 import User from '../models/User.model';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import Gym from '../models/Gym.model';
 import Session from '../models/Session.model';
+import RevokedToken from '../models/RevokedToken.model';
+import jwt from 'jsonwebtoken';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import speakeasy from 'speakeasy';
 import qrcode from 'qrcode';
 import fs from 'fs';
 import path from 'path';
 import { sendOTP, sendVerificationEmail, sendWelcomeEmail, sendPasswordResetEmail } from '../utils/email';
+import { signAuthToken, signSocketToken } from '../utils/jwt';
+import { OAuth2Client } from 'google-auth-library';
 
-const generateToken = (id: string) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'super_secret_fallback', {
-    expiresIn: '30d',
-  });
-};
+const googleOAuthClient = new OAuth2Client();
+
+function getAllowedGoogleClientIds(): string[] {
+  return [process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_OAUTH_CLIENT_IDS]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .flatMap((v) => v.split(','))
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+const generateToken = (id: string) => signAuthToken(id);
 
 export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -28,6 +37,20 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
     res.status(200).json({ user, gym });
   } catch (error: any) {
     console.error('Get Me Error:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const getSocketToken = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ message: 'Not authorized' });
+      return;
+    }
+    const token = signSocketToken(user._id.toString(), 'user');
+    res.status(200).json({ token });
+  } catch (error: any) {
     res.status(500).json({ message: error.message });
   }
 };
@@ -332,13 +355,21 @@ export const verifyEmailRegistration = async (req: Request, res: Response): Prom
 
     await sendWelcomeEmail(user.email, user.name);
 
+    const token = generateToken(user.id);
+    await Session.create({
+      userId: user.id,
+      token,
+      userAgent: (req.headers['user-agent'] as string) || 'Unknown Device',
+      ipAddress: (req.headers['x-forwarded-for'] as string)?.split(',')[0] || (req.socket.remoteAddress as string) || 'Unknown IP',
+    });
+
     res.status(200).json({
       _id: user.id,
       name: user.name,
       email: user.email,
       profileImage: user.profileImage,
       role: user.role,
-      token: generateToken(user.id),
+      token,
     });
   } catch (error: any) {
     console.error('Verify Email Error:', error);
@@ -426,14 +457,43 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
 
 export const googleLogin = async (req: Request, res: Response): Promise<void> => {
   try {
-    // In production, you would verify the idToken from Google using google-auth-library here.
-    // For now, we trust the profile payload sent from the Flutter client after it verifies locally.
-    const { name, email, profileImage, googleId } = req.body;
-
-    if (!email) {
-      res.status(400).json({ message: 'Email is required for Google Sign In' });
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken) {
+      res.status(400).json({ message: 'Google ID token is required' });
       return;
     }
+
+    const allowedClientIds = getAllowedGoogleClientIds();
+    if (allowedClientIds.length === 0) {
+      res.status(500).json({ message: 'Google Sign-In is not configured on the server' });
+      return;
+    }
+
+    let payload;
+    try {
+      const ticket = await googleOAuthClient.verifyIdToken({
+        idToken,
+        audience: allowedClientIds,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      res.status(401).json({ message: 'Invalid or expired Google ID token' });
+      return;
+    }
+
+    if (!payload?.email || !payload.sub) {
+      res.status(401).json({ message: 'Google token missing required account claims' });
+      return;
+    }
+    if (!payload.email_verified) {
+      res.status(401).json({ message: 'Google account email is not verified' });
+      return;
+    }
+
+    const email = payload.email;
+    const googleId = payload.sub;
+    const name = payload.name || 'Google User';
+    const profileImage = payload.picture || '';
 
     let isNewUser = false;
     let user = await User.findOne({ email });
@@ -442,13 +502,13 @@ export const googleLogin = async (req: Request, res: Response): Promise<void> =>
       isNewUser = true;
       // Create user if they don't exist
       user = await User.create({
-        name: name || 'Google User',
+        name,
         email,
-        profileImage: profileImage || '',
+        profileImage,
         authProvider: 'google',
         role: 'gym_owner',
         googleId,
-        isEmailVerified: true, // Google emails are pre-verified
+        isEmailVerified: true, // Verified via Google ID token claim
       });
       
       await sendWelcomeEmail(user.email, user.name);
@@ -458,9 +518,16 @@ export const googleLogin = async (req: Request, res: Response): Promise<void> =>
         return;
       }
 
-      // Sync profile avatar if it's missing or if a new one is sent
+      let changed = false;
       if (profileImage && user.profileImage !== profileImage) {
         user.profileImage = profileImage;
+        changed = true;
+      }
+      if (!user.googleId) {
+        user.googleId = googleId;
+        changed = true;
+      }
+      if (changed) {
         await user.save();
       }
     }
@@ -852,7 +919,49 @@ export const revokeSession = async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
+    if (session.token) {
+      const decoded = jwt.decode(session.token) as { exp?: number } | null;
+      const expiresAt = decoded?.exp
+        ? new Date(decoded.exp * 1000)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await RevokedToken.updateOne(
+        { token: session.token },
+        { $setOnInsert: { token: session.token, expiresAt } },
+        { upsert: true }
+      ).catch(() => {});
+    }
+
     res.status(200).json({ message: 'Session revoked successfully' });
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * Invalidates the caller's current JWT session so it cannot be reused after logout.
+ */
+export const logoutUser = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const headerAuth = req.headers.authorization;
+    const token =
+      typeof headerAuth === 'string' && headerAuth.startsWith('Bearer ')
+        ? headerAuth.slice(7).trim()
+        : '';
+
+    if (token) {
+      await Session.deleteOne({ token }).catch(() => {});
+      const decoded = jwt.decode(token) as { exp?: number } | null;
+      const expiresAt = decoded?.exp
+        ? new Date(decoded.exp * 1000)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await RevokedToken.updateOne(
+        { token },
+        { $setOnInsert: { token, expiresAt } },
+        { upsert: true }
+      ).catch(() => {});
+    }
+
+    res.status(200).json({ message: 'Logged out successfully' });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
   }

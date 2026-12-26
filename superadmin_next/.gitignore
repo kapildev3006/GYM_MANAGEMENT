@@ -6,6 +6,10 @@
 *.pem
 npm-debug.log*
 .env*
+!.env.example
+credential.txt
+credentials.txt
+*.key
 .vercel
 *.tsbuildinfo
 next-env.d.ts

@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.model';
+import RevokedToken from '../models/RevokedToken.model';
+
+import { getJwtSecret } from '../utils/jwt';
 
 export interface AuthRequest extends Request {
   user?: any;
@@ -16,8 +19,14 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
 
       if (!token) throw new Error('Token is undefined');
 
+      const revoked = await RevokedToken.exists({ token });
+      if (revoked) {
+        res.status(401).json({ message: 'Not authorized, session logged out' });
+        return;
+      }
+
       // Verify token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'super_secret_fallback') as any;
+      const decoded = jwt.verify(token, getJwtSecret()) as any;
 
       // Get user from the token
       req.user = await User.findById(decoded.id).select('-password');

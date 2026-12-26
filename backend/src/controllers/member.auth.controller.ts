@@ -1,7 +1,6 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import Member from '../models/Member.model';
 import Payment from '../models/Payment.model';
 import Plan from '../models/Plan.model';
@@ -10,6 +9,7 @@ import Notification from '../models/Notification.model';
 import { MemberAuthRequest } from '../middlewares/member.auth.middleware';
 import { getIO } from '../services/socket';
 import { sendPasswordResetLink } from '../utils/email';
+import { signAuthToken } from '../utils/jwt';
 
 const notifyMemberPasswordChanged = async (memberId: string) => {
   try {
@@ -56,11 +56,7 @@ const escapeHtml = (value: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const generateToken = (id: string) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'super_secret_fallback', {
-    expiresIn: '30d',
-  });
-};
+const generateToken = (id: string) => signAuthToken(id);
 
 // @desc    Member Login
 // @route   POST /api/member-app/login

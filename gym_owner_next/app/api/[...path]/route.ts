@@ -33,24 +33,39 @@ function shouldIssueTokenCookie(joinedPath: string): boolean {
   );
 }
 
-function setAuthCookie(res: NextResponse, token: string) {
-  res.cookies.set(AUTH_COOKIE_NAME, token, {
+function getAuthCookieOptions(maxAge: number) {
+  const domain = process.env.AUTH_COOKIE_DOMAIN?.trim();
+  return {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     secure: process.env.NODE_ENV === "production",
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-  });
+    maxAge,
+    ...(maxAge === 0 ? { expires: new Date(0) } : {}),
+    ...(domain ? { domain } : {}),
+  };
+}
+
+function setAuthCookie(res: NextResponse, token: string) {
+  res.cookies.set(
+    AUTH_COOKIE_NAME,
+    token,
+    getAuthCookieOptions(COOKIE_MAX_AGE_SECONDS),
+  );
 }
 
 function clearAuthCookie(res: NextResponse) {
-  res.cookies.set(AUTH_COOKIE_NAME, "", {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 0,
-  });
+  res.cookies.set(AUTH_COOKIE_NAME, "", getAuthCookieOptions(0));
+}
+
+function applyNoStoreHeaders(res: NextResponse): NextResponse {
+  res.headers.set(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, private, max-age=0",
+  );
+  res.headers.set("Pragma", "no-cache");
+  res.headers.set("Expires", "0");
+  return res;
 }
 
 async function handleProxy(
@@ -60,12 +75,6 @@ async function handleProxy(
   const { path } = await context.params;
   const joinedPath = path.join("/");
 
-  if (joinedPath === "auth/logout" && req.method === "POST") {
-    const res = NextResponse.json({ message: "Logged out" }, { status: 200 });
-    clearAuthCookie(res);
-    return res;
-  }
-
   const cookieToken = req.cookies.get(AUTH_COOKIE_NAME)?.value?.trim();
   const headerAuth = req.headers.get("authorization");
   const headerToken = headerAuth?.startsWith("Bearer ")
@@ -73,8 +82,27 @@ async function handleProxy(
     : "";
   const token = cookieToken || headerToken;
 
+  if (joinedPath === "auth/logout" && req.method === "POST") {
+    if (token) {
+      const backendBase = getBackendApiUrl();
+      await fetch(`${backendBase}/auth/logout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      }).catch(() => {});
+    }
+    const res = NextResponse.json({ message: "Logged out" }, { status: 200 });
+    clearAuthCookie(res);
+    return applyNoStoreHeaders(res);
+  }
+
   if (!token && !isPublicEndpoint(joinedPath)) {
-    return NextResponse.json({ message: "NO_TOKEN" }, { status: 401 });
+    return applyNoStoreHeaders(
+      NextResponse.json({ message: "NO_TOKEN" }, { status: 401 }),
+    );
   }
 
   const backendBase = getBackendApiUrl();
@@ -106,14 +134,16 @@ async function handleProxy(
       cache: "no-store",
     });
   } catch (err) {
-    return NextResponse.json(
-      {
-        message:
-          err instanceof Error
-            ? `Backend unreachable: ${err.message}`
-            : "Backend server unreachable",
-      },
-      { status: 502 },
+    return applyNoStoreHeaders(
+      NextResponse.json(
+        {
+          message:
+            err instanceof Error
+              ? `Backend unreachable: ${err.message}`
+              : "Backend server unreachable",
+        },
+        { status: 502 },
+      ),
     );
   }
 
@@ -129,7 +159,7 @@ async function handleProxy(
         : undefined,
     });
     if (upstream.status === 401) clearAuthCookie(res);
-    return res;
+    return applyNoStoreHeaders(res);
   }
 
   const json = (await upstream.json().catch(() => ({}))) as Record<
@@ -171,7 +201,7 @@ async function handleProxy(
     clearAuthCookie(res);
   }
 
-  return res;
+  return applyNoStoreHeaders(res);
 }
 
 export const GET = handleProxy;

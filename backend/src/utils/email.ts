@@ -1,10 +1,17 @@
 import nodemailer from 'nodemailer';
 
 const getTransporter = () => {
-  const emailUser = process.env.EMAIL_USER?.trim();
-  const emailPass = process.env.EMAIL_PASS?.replace(/\s+/g, '') || process.env.SMTP_PASS || '2zQY6M8H2D8vU3yXwP';
+  const emailUser = process.env.EMAIL_USER?.trim() || process.env.SMTP_USER?.trim();
+  const emailPass =
+    process.env.EMAIL_PASS?.replace(/\s+/g, '') || process.env.SMTP_PASS?.trim();
 
-  if (emailUser?.includes('@gmail.com')) {
+  if (!emailUser || !emailPass) {
+    throw new Error(
+      'Email credentials are not configured. Set EMAIL_USER/EMAIL_PASS or SMTP_USER/SMTP_PASS.'
+    );
+  }
+
+  if (emailUser.includes('@gmail.com')) {
     return nodemailer.createTransport({
       service: 'gmail',
       auth: {
@@ -14,11 +21,16 @@ const getTransporter = () => {
     });
   }
 
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  if (!smtpHost) {
+    throw new Error('SMTP_HOST environment variable is required for non-Gmail email providers.');
+  }
+
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.ethereal.email',
-    port: parseInt(process.env.SMTP_PORT || '587'),
+    host: smtpHost,
+    port: parseInt(process.env.SMTP_PORT || '587', 10),
     auth: {
-      user: process.env.EMAIL_USER || process.env.SMTP_USER || 'bernadette.gislason@ethereal.email',
+      user: emailUser,
       pass: emailPass,
     },
   });
@@ -26,9 +38,15 @@ const getTransporter = () => {
 
 const sendEmail = async (mailOptions: any) => {
   const transporter = getTransporter();
-  const info = await transporter.sendMail(mailOptions);
+  const defaultFrom =
+    process.env.EMAIL_FROM?.trim() ||
+    `"Gym Management" <${process.env.EMAIL_USER?.trim() || process.env.SMTP_USER?.trim() || 'noreply@example.com'}>`;
+  const info = await transporter.sendMail({
+    ...mailOptions,
+    from: defaultFrom,
+  });
   console.log('Message sent: %s', info.messageId);
-  if (process.env.SMTP_HOST === undefined || process.env.SMTP_HOST === 'smtp.ethereal.email') {
+  if (process.env.SMTP_HOST === 'smtp.ethereal.email') {
     console.log('Preview URL: %s', nodemailer.getTestMessageUrl(info));
   }
 };

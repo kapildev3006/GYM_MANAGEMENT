@@ -1,4 +1,5 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter/foundation.dart';
 
@@ -14,8 +15,15 @@ class SocketService {
   Function(Map<String, dynamic>)? onAttendanceUpdated;
   Function(dynamic)? onNewNotification;
 
-  void initSocket(String userId) {
+  Future<void> initSocket(String userId) async {
     if (_socket != null && _socket!.connected) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token');
+    if (token == null || token.isEmpty) {
+      debugPrint('Skipping socket connection: missing auth token');
+      return;
+    }
 
     final rawApiUrl = dotenv.env['API_URL'] ?? 'http://localhost:5000';
     final parsedUri = Uri.tryParse(rawApiUrl);
@@ -26,6 +34,7 @@ class SocketService {
     _socket = IO.io(socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
+      'auth': <String, dynamic>{'token': token},
     });
 
     _socket!.connect();

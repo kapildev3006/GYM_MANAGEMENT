@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { ProtectedSessionGuard } from "@/components/auth/protected-session-guard";
 import { enforceRouteGate, type RouteGateMode } from "@/lib/route-guard";
 
 async function RouteGateInner({
@@ -9,6 +10,9 @@ async function RouteGateInner({
   children: React.ReactNode;
 }) {
   await enforceRouteGate(mode);
+  if (mode === "onboarding") {
+    return <ProtectedSessionGuard>{children}</ProtectedSessionGuard>;
+  }
   return <>{children}</>;
 }
 

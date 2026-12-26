@@ -1660,10 +1660,7 @@ export async function subscribePlanApi(params: {
 }
 
 export async function googleLoginApi(payload: {
-  name: string;
-  email: string;
-  profileImage?: string;
-  googleId: string;
+  idToken: string;
 }): Promise<LoginResponse> {
   const res = await apiFetch("/auth/google-login", {
     method: "POST",
