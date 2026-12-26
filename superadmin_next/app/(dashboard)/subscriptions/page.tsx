@@ -78,8 +78,11 @@ export default function SubscriptionsPage() {
   const filteredGyms = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return gyms.filter((gym) => {
-      if (selectedPlan !== "All" && gym.plan !== selectedPlan) {
-        return false;
+      if (selectedPlan !== "All") {
+        const normalizedPlan = gym.plan.replace(/ Plan$/i, "").toLowerCase();
+        if (normalizedPlan !== selectedPlan.toLowerCase()) {
+          return false;
+        }
       }
       if (!q) return true;
       return (

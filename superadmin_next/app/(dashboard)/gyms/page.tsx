@@ -133,14 +133,32 @@ function GymOwnersContent() {
     };
   }, [loadGyms]);
 
+  useEffect(() => {
+    if (!openActionId) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-gym-actions-menu]")) {
+        setOpenActionId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [openActionId]);
+
   const filteredGyms = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return gyms.filter((gym) => {
-      if (selectedStatus !== "All" && gym.status !== selectedStatus) {
+      if (
+        selectedStatus !== "All" &&
+        gym.status.toLowerCase() !== selectedStatus.toLowerCase()
+      ) {
         return false;
       }
-      if (selectedPlan !== "All" && gym.plan !== selectedPlan) {
-        return false;
+      if (selectedPlan !== "All") {
+        const normalizedPlan = gym.plan.replace(/ Plan$/i, "").toLowerCase();
+        if (normalizedPlan !== selectedPlan.toLowerCase()) {
+          return false;
+        }
       }
       if (!q) return true;
 
@@ -157,13 +175,20 @@ function GymOwnersContent() {
 
   const handleToggleSuspension = async (gym: SuperadminGymRow) => {
     setOpenActionId(null);
-    const willReactivate = gym.status === "Suspended";
+    const willReactivate =
+      gym.status === "Suspended" || gym.userStatus === "suspended";
     const nextStatus = willReactivate ? "Active" : "Suspended";
 
     if (isPreview) {
       setGyms((prev) =>
         prev.map((item) =>
-          item.id === gym.id ? { ...item, status: nextStatus } : item,
+          item.id === gym.id
+            ? {
+                ...item,
+                status: nextStatus,
+                userStatus: willReactivate ? "active" : "suspended",
+              }
+            : item,
         ),
       );
       showToast(
@@ -178,11 +203,7 @@ function GymOwnersContent() {
       } else {
         await suspendGymOwnerApi(gym.id);
       }
-      setGyms((prev) =>
-        prev.map((item) =>
-          item.id === gym.id ? { ...item, status: nextStatus } : item,
-        ),
-      );
+      await loadGyms();
       showToast(
         willReactivate
           ? `${gym.gymName} reactivated.`
@@ -358,8 +379,17 @@ function GymOwnersContent() {
 
                   {/* Owner */}
                   <div className="col-span-3 flex min-w-0 items-center gap-3 pr-2">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--foreground)]/10 text-[var(--foreground)]">
-                      <User className="h-3.5 w-3.5" />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--foreground)]/10 text-[var(--foreground)]">
+                      {gym.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={gym.imageUrl}
+                          alt={gym.ownerName}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <User className="h-3.5 w-3.5" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <HighlightedText
@@ -398,6 +428,7 @@ function GymOwnersContent() {
 
                   {/* Actions */}
                   <div
+                    data-gym-actions-menu
                     className="relative col-span-1 flex justify-center"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -432,12 +463,14 @@ function GymOwnersContent() {
                           type="button"
                           onClick={() => void handleToggleSuspension(gym)}
                           className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 ${
-                            gym.status === "Suspended"
+                            gym.status === "Suspended" ||
+                            gym.userStatus === "suspended"
                               ? "text-emerald-600 dark:text-emerald-400"
                               : "text-red-500"
                           }`}
                         >
-                          {gym.status === "Suspended" ? (
+                          {gym.status === "Suspended" ||
+                          gym.userStatus === "suspended" ? (
                             <>
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               <span>Reactivate Account</span>
@@ -468,15 +501,28 @@ function GymOwnersContent() {
         ) : (
           filteredGyms.map((gym) => {
             const statusStyle = getStatusColors(gym.status);
+            const isSuspended =
+              gym.status === "Suspended" || gym.userStatus === "suspended";
             return (
-              <Link
+              <div
                 key={gym.id}
-                href={`/gyms/${encodeURIComponent(gym.id)}`}
-                className="block rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[#F59E0B]/50"
+                onClick={() =>
+                  router.push(`/gyms/${encodeURIComponent(gym.id)}`)
+                }
+                className="cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[#F59E0B]/50"
               >
                 <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--foreground)]/10 text-base font-bold text-[var(--foreground)]">
-                    {gym.initials}
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--foreground)]/10 text-base font-bold text-[var(--foreground)]">
+                    {gym.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={gym.imageUrl}
+                        alt={gym.ownerName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      gym.initials
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <HighlightedText
@@ -526,7 +572,41 @@ function GymOwnersContent() {
                     </p>
                   </div>
                 </div>
-              </Link>
+
+                <div
+                  className="mt-4 flex items-center justify-end gap-2 border-t border-[var(--border)] pt-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Link
+                    href={`/gyms/${encodeURIComponent(gym.id)}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>View Profile</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleSuspension(gym)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                      isSuspended
+                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        : "bg-red-500/10 text-red-500"
+                    }`}
+                  >
+                    {isSuspended ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Reactivate</span>
+                      </>
+                    ) : (
+                      <>
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>Suspend</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             );
           })
         )}
@@ -537,7 +617,7 @@ function GymOwnersContent() {
         isOpen={addModalOpen}
         isPreview={isPreview}
         onClose={() => setAddModalOpen(false)}
-        onAddPreviewGym={(newGym) => setGyms((prev) => [newGym, ...prev])}
+        onGymAdded={(newGym) => setGyms((prev) => [newGym, ...prev])}
         onNotify={showToast}
       />
 

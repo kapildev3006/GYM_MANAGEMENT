@@ -1,6 +1,6 @@
 import express from 'express';
 import { 
-  getDashboardStats, getAllGyms, getFinanceStats, getGymDetails, getPersonDetails, 
+  getDashboardStats, getAllGyms, createGymOwner, getFinanceStats, getGymDetails, getPersonDetails, 
   suspendGymOwner, reactivateGymOwner, getReportData, updateSettings, 
   simulatePaymentReceived, simulatePaymentFailed, simulateSystemAlert,
   getGymOwnersList, sendBroadcast, getBroadcastHistory, getBroadcastStatus,
@@ -14,6 +14,7 @@ router.use(protect, requireSuperadmin);
 
 router.get('/dashboard', getDashboardStats);
 router.get('/gyms', getAllGyms);
+router.post('/gyms', createGymOwner);
 router.get('/gyms/:id', getGymDetails);
 router.get('/person/:role/:id', getPersonDetails);
 router.get('/finance', getFinanceStats);

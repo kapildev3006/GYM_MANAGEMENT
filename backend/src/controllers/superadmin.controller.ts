@@ -14,6 +14,42 @@ import Notification from '../models/Notification.model';
 import { sendSuspensionEmail, sendReactivationEmail } from '../utils/email';
 import { getIO } from '../services/socket';
 
+const PLAN_LABEL_MAP: Record<string, string> = {
+  basic: 'Basic',
+  pro: 'Pro',
+  enterprise: 'Enterprise',
+  trial: 'Free Trial',
+  'free trial': 'Free Trial',
+};
+
+function formatPlanLabel(rawPlan?: string | null, trialActive?: boolean): string {
+  const cleaned = (rawPlan || '').trim();
+  if (!cleaned) {
+    return trialActive ? 'Free Trial' : 'Free Trial';
+  }
+  const normalized = cleaned.toLowerCase();
+  if (PLAN_LABEL_MAP[normalized]) {
+    return PLAN_LABEL_MAP[normalized];
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function resolveGymStatus(
+  gym: { trialActive?: boolean; subscriptionPlan?: string | null },
+  owner?: { status?: string } | null
+): 'Active' | 'Pending' | 'Suspended' | 'Trial' {
+  if (owner?.status === 'suspended') {
+    return 'Suspended';
+  }
+  if (gym.trialActive) {
+    return 'Trial';
+  }
+  if (gym.subscriptionPlan && gym.subscriptionPlan.toLowerCase() !== 'trial') {
+    return 'Active';
+  }
+  return 'Pending';
+}
+
 // Utility to check superadmin role
 const checkSuperadmin = (req: AuthRequest, res: Response) => {
   if (req.user?.role !== 'superadmin') {
@@ -47,13 +83,17 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
     const totalUsers = await User.countDocuments();
 
     // Fetch recent 5 gyms for the list
-    const recentGymDocs = await Gym.find().sort({ createdAt: -1 }).limit(5).populate('ownerId', 'name email');
-    const recentGyms = recentGymDocs.map(g => ({
-      name: (g.ownerId as any)?.name || g.name,
-      plan: g.subscriptionPlan || (g.trialActive ? 'Trial' : 'Pending'),
-      status: g.trialActive ? 'Trial' : (g.subscriptionPlan ? 'Active' : 'Pending'),
-      date: g.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    }));
+    const recentGymDocs = await Gym.find().sort({ createdAt: -1 }).limit(5).populate('ownerId', 'name email status');
+    const recentGyms = recentGymDocs.map(g => {
+      const owner = g.ownerId as any;
+      return {
+        id: g._id.toString(),
+        name: owner?.name || g.name,
+        plan: formatPlanLabel(g.subscriptionPlan, g.trialActive),
+        status: resolveGymStatus(g, owner),
+        date: g.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      };
+    });
 
     // Fetch recent payments for invoices list
     const recentPayments = await Payment.find().sort({ date: -1 }).limit(5).populate('gymId', 'name').lean();
@@ -72,7 +112,8 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
         title: 'New gym added',
         desc: `${(g.ownerId as any)?.name || g.name} registered a gym`,
         time: g.createdAt,
-        type: 'gym'
+        type: 'gym',
+        gymId: g._id.toString()
       });
     }
     for (const p of recentPayments) {
@@ -80,7 +121,8 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
         title: 'Payment received',
         desc: `$${p.amount} from ${(p.gymId as any)?.name || 'Unknown'}`,
         time: p.date,
-        type: 'payment'
+        type: 'payment',
+        gymId: (p.gymId as any)?._id?.toString() || null
       });
     }
     
@@ -99,7 +141,8 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
         title: a.title,
         desc: a.desc,
         time: timeStr,
-        type: a.type
+        type: a.type,
+        gymId: a.gymId ?? null
       };
     });
 
@@ -169,8 +212,20 @@ export const getAllGyms = async (req: AuthRequest, res: Response): Promise<void>
   try {
     if (!checkSuperadmin(req, res)) return;
 
-    const gyms = await Gym.find().populate('ownerId', 'name email phone createdAt');
-    
+    const [gyms, revenueAgg] = await Promise.all([
+      Gym.find()
+        .sort({ createdAt: -1 })
+        .populate('ownerId', 'name email phone createdAt status profileImage'),
+      Payment.aggregate([
+        { $match: { status: { $in: ['Completed', 'Success', 'Paid'] } } },
+        { $group: { _id: '$gymId', total: { $sum: '$amount' } } },
+      ]),
+    ]);
+
+    const revenueMap = new Map<string, number>(
+      revenueAgg.map((row: any) => [String(row._id), Number(row.total || 0)])
+    );
+
     const formattedGyms = await Promise.all(gyms.map(async (gym: any) => {
       const owner = gym.ownerId;
       
@@ -179,18 +234,22 @@ export const getAllGyms = async (req: AuthRequest, res: Response): Promise<void>
         status: 'Active' 
       });
 
+      const totalRevenue = revenueMap.get(gym._id.toString()) || 0;
+
       return {
         id: gym._id,
-        initials: gym.name.substring(0, 2).toUpperCase(),
+        initials: (gym.name || 'G').trim().substring(0, 2).toUpperCase() || 'G',
         gymName: gym.name,
-        location: gym.address,
+        location: gym.address || 'Unknown',
         ownerName: owner?.name || 'Unknown',
         email: owner?.email || 'No email',
-        phone: owner?.phone || 'No phone',
-        plan: gym.subscriptionPlan || 'Free Trial',
-        status: gym.trialActive ? 'Trial' : (gym.subscriptionPlan ? 'Active' : 'Pending'),
+        phone: owner?.phone || gym.contactPhone || 'No phone',
+        imageUrl: owner?.profileImage || gym.logo || '',
+        userStatus: owner?.status || 'active',
+        plan: formatPlanLabel(gym.subscriptionPlan, gym.trialActive),
+        status: resolveGymStatus(gym, owner),
         activeMembers: activeMembersCount,
-        revenue: '0',
+        revenue: `$${totalRevenue.toLocaleString('en-US')}`,
         registeredAt: owner?.createdAt || gym.createdAt,
       };
     }));
@@ -198,6 +257,92 @@ export const getAllGyms = async (req: AuthRequest, res: Response): Promise<void>
     res.status(200).json(formattedGyms);
   } catch (error: any) {
     console.error('Superadmin Get All Gyms Error:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const createGymOwner = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!checkSuperadmin(req, res)) return;
+
+    const { gymName, ownerName, location, email, phone, plan, status } = req.body as {
+      gymName?: string;
+      ownerName?: string;
+      location?: string;
+      email?: string;
+      phone?: string;
+      plan?: string;
+      status?: string;
+    };
+
+    const cleanGymName = (gymName || '').trim();
+    const cleanOwnerName = (ownerName || '').trim();
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanLocation = (location || '').trim() || 'Unknown';
+    const cleanPhone = (phone || '').trim() || 'N/A';
+
+    if (!cleanGymName || !cleanOwnerName || !cleanEmail) {
+      res.status(400).json({ message: 'Gym name, owner name, and email are required.' });
+      return;
+    }
+
+    const existingUser = await User.findOne({ email: cleanEmail });
+    if (existingUser) {
+      res.status(409).json({ message: 'A user with this email already exists.' });
+      return;
+    }
+
+    const normalizedPlan = (plan || 'Basic').trim().toLowerCase();
+    const isTrial = normalizedPlan === 'trial' || normalizedPlan === 'free trial';
+    const normalizedStatus = (status || 'Pending').trim().toLowerCase();
+    const userStatus: 'active' | 'suspended' =
+      normalizedStatus === 'suspended' ? 'suspended' : 'active';
+
+    const tempPassword = Math.random().toString(36).slice(-10) + 'A1!';
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(tempPassword, salt);
+
+    const newUser = await User.create({
+      name: cleanOwnerName,
+      email: cleanEmail,
+      password: hashedPassword,
+      authProvider: 'local',
+      role: 'gym_owner',
+      isEmailVerified: true,
+      status: userStatus,
+      ...(cleanPhone !== 'N/A' ? { phone: cleanPhone } : {}),
+      ...(userStatus === 'suspended'
+        ? { suspensionId: 'SUSP-' + Math.random().toString(36).substring(2, 8).toUpperCase() }
+        : {}),
+    });
+
+    const newGym = await Gym.create({
+      ownerId: newUser._id,
+      name: cleanGymName,
+      address: cleanLocation,
+      contactPhone: cleanPhone,
+      subscriptionPlan: normalizedStatus === 'pending' ? '' : normalizedPlan,
+      trialActive: isTrial,
+    });
+
+    res.status(201).json({
+      id: newGym._id,
+      initials: cleanGymName.substring(0, 2).toUpperCase() || 'G',
+      gymName: newGym.name,
+      location: newGym.address,
+      ownerName: newUser.name,
+      email: newUser.email,
+      phone: newUser.phone || newGym.contactPhone || 'No phone',
+      imageUrl: '',
+      userStatus: newUser.status,
+      plan: formatPlanLabel(newGym.subscriptionPlan, newGym.trialActive),
+      status: resolveGymStatus(newGym, newUser),
+      activeMembers: 0,
+      revenue: '$0',
+      registeredAt: newGym.createdAt,
+    });
+  } catch (error: any) {
+    console.error('Superadmin Create Gym Owner Error:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -212,7 +357,7 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const gym = await Gym.findById(id).populate('ownerId', 'name email phone createdAt status');
+    const gym = await Gym.findById(id).populate('ownerId', 'name email phone createdAt status profileImage');
     if (!gym) {
       res.status(404).json({ message: 'Gym not found' });
       return;
@@ -225,7 +370,11 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
     const members = await Member.find({ gymId: objectId }).select('name membershipPlan status joinDate expiryDate email createdAt imageUrl').lean();
     const trainers = await Trainer.find({ gymId: objectId }).select('name specialization email status createdAt imageUrl').lean();
     const staff = await Staff.find({ gymId: objectId }).select('name role email status createdAt imageUrl').lean();
-    const payments = await Payment.find({ gymId: objectId }).sort({ date: -1 }).limit(5).lean();
+    const payments = await Payment.find({ gymId: objectId }).sort({ date: -1 }).lean();
+
+    const completedRevenue = payments
+      .filter((p: any) => ['Completed', 'Success', 'Paid'].includes(p.status))
+      .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
 
     // Aggregate recent activity
     const recentActivity = [];
@@ -239,7 +388,7 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
     });
 
     // Add recent payments
-    payments.forEach((p: any) => {
+    payments.slice(0, 5).forEach((p: any) => {
       recentActivity.push({
         id: `payment_${p._id}`,
         title: `Payment of $${p.amount} received`,
@@ -272,14 +421,15 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
       location: gym.address,
       ownerName: owner?.name || 'Unknown',
       email: owner?.email || 'No email',
-      phone: owner?.phone || 'No phone',
+      phone: owner?.phone || gym.contactPhone || 'No phone',
+      imageUrl: owner?.profileImage || gym.logo || '',
       userStatus: owner?.status || 'active',
-      plan: gym.subscriptionPlan || 'Free Trial',
-      status: gym.trialActive ? 'Trial' : (gym.subscriptionPlan ? 'Active' : 'Pending'),
+      plan: formatPlanLabel(gym.subscriptionPlan, gym.trialActive),
+      status: resolveGymStatus(gym, owner),
       registeredAt: owner?.createdAt || gym.createdAt,
       stats: {
         totalMembers: members.length,
-        monthlyRevenue: '$0', // Implement real revenue logic when available
+        monthlyRevenue: `$${completedRevenue.toLocaleString('en-US')}`,
         growth: '+0%',
       },
       members: members.map(m => ({
@@ -356,14 +506,20 @@ export const getFinanceStats = async (req: AuthRequest, res: Response): Promise<
 export const getPersonDetails = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!checkSuperadmin(req, res)) return;
-    const { role, id } = req.params;
+    const roleParam = decodeURIComponent(String(req.params.role || '')).trim().toLowerCase();
+    const idParam = String(req.params.id || '').trim();
+
+    if (!mongoose.Types.ObjectId.isValid(idParam)) {
+      res.status(400).json({ message: 'Invalid person ID' });
+      return;
+    }
 
     let person: any = null;
-    const objectId = new mongoose.Types.ObjectId(id as string);
+    const objectId = new mongoose.Types.ObjectId(idParam);
 
-    if (role === 'Member') {
+    if (roleParam === 'member') {
       person = await Member.findById(objectId).lean();
-    } else if (role === 'Trainer') {
+    } else if (roleParam === 'trainer') {
       person = await Trainer.findById(objectId).lean();
     } else {
       person = await Staff.findById(objectId).lean();
@@ -385,6 +541,11 @@ export const suspendGymOwner = async (req: AuthRequest, res: Response): Promise<
   try {
     if (!checkSuperadmin(req, res)) return;
     const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id as string)) {
+      res.status(400).json({ message: 'Invalid Gym ID' });
+      return;
+    }
 
     const gym = await Gym.findById(id).populate('ownerId');
     if (!gym) {
@@ -410,19 +571,27 @@ export const suspendGymOwner = async (req: AuthRequest, res: Response): Promise<
     }
     await user.save();
 
-    await sendSuspensionEmail(user.email, user.name, user.suspensionId);
+    try {
+      await sendSuspensionEmail(user.email, user.name, user.suspensionId);
+    } catch (emailErr) {
+      console.error('Suspension email send error (non-fatal):', emailErr);
+    }
 
-    const io = getIO();
-    io.to(user._id.toString()).emit('account_suspended', { suspensionId: user.suspensionId });
+    try {
+      const io = getIO();
+      io.to(user._id.toString()).emit('account_suspended', { suspensionId: user.suspensionId });
 
-    // Send an automated support message
-    const newMessage = await SuspensionMessage.create({
-      suspensionId: user.suspensionId,
-      senderRole: 'superadmin',
-      senderId: req.user._id,
-      message: 'Your account has been suspended. Please use this chat to contact support.',
-    });
-    io.to(`suspension_${user.suspensionId}`).emit('new_suspension_message', newMessage);
+      // Send an automated support message
+      const newMessage = await SuspensionMessage.create({
+        suspensionId: user.suspensionId,
+        senderRole: 'superadmin',
+        senderId: req.user._id,
+        message: 'Your account has been suspended. Please use this chat to contact support.',
+      });
+      io.to(`suspension_${user.suspensionId}`).emit('new_suspension_message', newMessage);
+    } catch (notifyErr) {
+      console.error('Suspension realtime notification error (non-fatal):', notifyErr);
+    }
 
     res.status(200).json({ message: 'Account suspended successfully', suspensionId: user.suspensionId });
   } catch (error: any) {
@@ -535,6 +704,11 @@ export const reactivateGymOwner = async (req: AuthRequest, res: Response): Promi
     if (!checkSuperadmin(req, res)) return;
     const { id } = req.params;
 
+    if (!mongoose.Types.ObjectId.isValid(id as string)) {
+      res.status(400).json({ message: 'Invalid Gym ID' });
+      return;
+    }
+
     const gym = await Gym.findById(id).populate('ownerId');
     if (!gym) {
       res.status(404).json({ message: 'Gym not found' });
@@ -556,22 +730,30 @@ export const reactivateGymOwner = async (req: AuthRequest, res: Response): Promi
     user.status = 'active';
     await user.save();
 
-    await sendReactivationEmail(user.email, user.name);
+    try {
+      await sendReactivationEmail(user.email, user.name);
+    } catch (emailErr) {
+      console.error('Reactivation email send error (non-fatal):', emailErr);
+    }
 
-    const io = getIO();
-    // Emit to both user id room and suspension id room for broad coverage
-    io.to(user._id.toString()).emit('account_reactivated', { message: 'Your account has been reactivated' });
-    if (user.suspensionId) {
-      io.to(`suspension_${user.suspensionId}`).emit('account_reactivated', { message: 'Your account has been reactivated' });
-      
-      // Send an automated support message
-      const newMessage = await SuspensionMessage.create({
-        suspensionId: user.suspensionId,
-        senderRole: 'superadmin',
-        senderId: req.user._id, // Assuming req.user is the superadmin who is doing the reactivation
-        message: 'Your account has been reactivated successfully.',
-      });
-      io.to(`suspension_${user.suspensionId}`).emit('new_suspension_message', newMessage);
+    try {
+      const io = getIO();
+      // Emit to both user id room and suspension id room for broad coverage
+      io.to(user._id.toString()).emit('account_reactivated', { message: 'Your account has been reactivated' });
+      if (user.suspensionId) {
+        io.to(`suspension_${user.suspensionId}`).emit('account_reactivated', { message: 'Your account has been reactivated' });
+        
+        // Send an automated support message
+        const newMessage = await SuspensionMessage.create({
+          suspensionId: user.suspensionId,
+          senderRole: 'superadmin',
+          senderId: req.user._id, // Assuming req.user is the superadmin who is doing the reactivation
+          message: 'Your account has been reactivated successfully.',
+        });
+        io.to(`suspension_${user.suspensionId}`).emit('new_suspension_message', newMessage);
+      }
+    } catch (notifyErr) {
+      console.error('Reactivation realtime notification error (non-fatal):', notifyErr);
     }
 
     res.status(200).json({ message: 'Account reactivated successfully' });

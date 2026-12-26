@@ -7,9 +7,11 @@ import type {
   SuperadminDashboardData,
   SuperadminEvent,
   SuperadminFinanceData,
+  SuperadminGymDetails,
   SuperadminGymRow,
   SuperadminGymSearchItem,
   SuperadminNotification,
+  SuperadminPersonDetails,
   SuperadminProfile,
   SuperadminSettings,
   SupportChatMessage,
@@ -313,6 +315,8 @@ export async function fetchAllGyms(): Promise<SuperadminGymRow[]> {
     const gymName = String(g.gymName ?? g.name ?? "Unknown");
     const fallbackInitials =
       gymName.trim().slice(0, 2).toUpperCase() || "G";
+    const rawRev = String(g.revenue ?? "$0");
+    const formattedRevenue = rawRev.startsWith("$") ? rawRev : `$${rawRev}`;
     return {
       id: String(g.id ?? g._id ?? ""),
       initials: String(g.initials ?? fallbackInitials),
@@ -321,13 +325,185 @@ export async function fetchAllGyms(): Promise<SuperadminGymRow[]> {
       ownerName: String(g.ownerName ?? "Unknown"),
       email: String(g.email ?? "No email"),
       phone: String(g.phone ?? "No phone"),
+      imageUrl: typeof g.imageUrl === "string" && g.imageUrl ? g.imageUrl : null,
+      userStatus: typeof g.userStatus === "string" ? g.userStatus : undefined,
       plan: String(g.plan ?? "Basic"),
       status: String(g.status ?? "Pending"),
       activeMembers: Number(g.activeMembers ?? 0),
-      revenue: String(g.revenue ?? "$0"),
+      revenue: formattedRevenue,
       registeredAt: String(g.registeredAt ?? ""),
     };
   });
+}
+
+export async function createGymOwnerApi(payload: {
+  gymName: string;
+  ownerName: string;
+  location: string;
+  email: string;
+  phone?: string;
+  plan: string;
+  status: string;
+}): Promise<SuperadminGymRow> {
+  const res = await apiFetch("/superadmin/gyms", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    await throwApiError(res, `Failed to create gym owner (${res.status})`);
+  }
+  const g = (await res.json()) as Record<string, unknown>;
+  const gymName = String(g.gymName ?? payload.gymName);
+  const rawRev = String(g.revenue ?? "$0");
+  return {
+    id: String(g.id ?? g._id ?? ""),
+    initials: String(
+      g.initials ?? (gymName.trim().slice(0, 2).toUpperCase() || "G"),
+    ),
+    gymName,
+    location: String(g.location ?? payload.location),
+    ownerName: String(g.ownerName ?? payload.ownerName),
+    email: String(g.email ?? payload.email),
+    phone: String(g.phone ?? payload.phone ?? "No phone"),
+    imageUrl: typeof g.imageUrl === "string" && g.imageUrl ? g.imageUrl : null,
+    userStatus: typeof g.userStatus === "string" ? g.userStatus : undefined,
+    plan: String(g.plan ?? payload.plan),
+    status: String(g.status ?? payload.status),
+    activeMembers: Number(g.activeMembers ?? 0),
+    revenue: rawRev.startsWith("$") ? rawRev : `$${rawRev}`,
+    registeredAt: String(g.registeredAt ?? new Date().toISOString()),
+  };
+}
+
+export async function fetchGymDetails(
+  gymId: string,
+): Promise<SuperadminGymDetails> {
+  const res = await apiFetch(
+    `/superadmin/gyms/${encodeURIComponent(gymId)}`,
+  );
+  if (!res.ok) {
+    await throwApiError(res, `Failed to fetch gym details (${res.status})`);
+  }
+  const raw = (await res.json()) as Record<string, unknown>;
+  const stats = (raw.stats ?? {}) as Record<string, unknown>;
+  const rawMembers = Array.isArray(raw.members) ? raw.members : [];
+  const rawTrainers = Array.isArray(raw.trainers) ? raw.trainers : [];
+  const rawStaff = Array.isArray(raw.staff) ? raw.staff : [];
+  const rawActivities = Array.isArray(raw.recentActivity)
+    ? raw.recentActivity
+    : [];
+
+  return {
+    id: String(raw.id ?? raw._id ?? gymId),
+    gymName: String(raw.gymName ?? "Unknown Gym"),
+    location: String(raw.location ?? "Unknown"),
+    ownerName: String(raw.ownerName ?? "Unknown Owner"),
+    email: String(raw.email ?? "No email"),
+    phone: String(raw.phone ?? "No phone"),
+    imageUrl:
+      typeof raw.imageUrl === "string" && raw.imageUrl ? raw.imageUrl : null,
+    userStatus: String(raw.userStatus ?? "active"),
+    plan: String(raw.plan ?? "Basic"),
+    status: String(raw.status ?? "Pending"),
+    registeredAt: String(raw.registeredAt ?? ""),
+    stats: {
+      totalMembers: Number(stats.totalMembers ?? rawMembers.length),
+      monthlyRevenue: String(stats.monthlyRevenue ?? "$0"),
+      growth: String(stats.growth ?? "+0%"),
+    },
+    members: rawMembers.map((m) => {
+      const row = m as Record<string, unknown>;
+      return {
+        id: String(row.id ?? row._id ?? ""),
+        name: String(row.name ?? "Unknown"),
+        plan: String(row.plan ?? row.membershipPlan ?? "Basic"),
+        date: String(row.date ?? row.joinDate ?? "Unknown"),
+        status: String(row.status ?? "Active"),
+        imageUrl:
+          typeof row.imageUrl === "string" && row.imageUrl
+            ? row.imageUrl
+            : null,
+      };
+    }),
+    trainers: rawTrainers.map((t) => {
+      const row = t as Record<string, unknown>;
+      return {
+        id: String(row.id ?? row._id ?? ""),
+        name: String(row.name ?? "Unknown"),
+        role: String(row.role ?? row.specialization ?? "Trainer"),
+        email: String(row.email ?? "N/A"),
+        status: String(row.status ?? "Active"),
+        imageUrl:
+          typeof row.imageUrl === "string" && row.imageUrl
+            ? row.imageUrl
+            : null,
+      };
+    }),
+    staff: rawStaff.map((s) => {
+      const row = s as Record<string, unknown>;
+      return {
+        id: String(row.id ?? row._id ?? ""),
+        name: String(row.name ?? "Unknown"),
+        role: String(row.role ?? "Staff"),
+        email: String(row.email ?? "N/A"),
+        status: String(row.status ?? "Active"),
+        imageUrl:
+          typeof row.imageUrl === "string" && row.imageUrl
+            ? row.imageUrl
+            : null,
+      };
+    }),
+    recentActivity: rawActivities.map((a) => {
+      const row = a as Record<string, unknown>;
+      return {
+        id: String(row.id ?? ""),
+        title: String(row.title ?? "Activity"),
+        date: String(row.date ?? ""),
+        icon: String(row.icon ?? "activity"),
+      };
+    }),
+  };
+}
+
+export async function fetchPersonDetails(
+  role: string,
+  personId: string,
+): Promise<SuperadminPersonDetails> {
+  const res = await apiFetch(
+    `/superadmin/person/${encodeURIComponent(role)}/${encodeURIComponent(personId)}`,
+  );
+  if (!res.ok) {
+    await throwApiError(res, `Failed to fetch person profile (${res.status})`);
+  }
+  const raw = (await res.json()) as Record<string, unknown>;
+  return {
+    id: String(raw._id ?? raw.id ?? personId),
+    name: String(raw.name ?? "Unknown"),
+    email: String(raw.email ?? "N/A"),
+    phone: String(raw.phone ?? "N/A"),
+    address: String(raw.address ?? "N/A"),
+    status: String(raw.status ?? "Active"),
+    imageUrl:
+      typeof raw.imageUrl === "string" && raw.imageUrl ? raw.imageUrl : null,
+    documentUrl:
+      typeof raw.documentUrl === "string" && raw.documentUrl
+        ? raw.documentUrl
+        : null,
+    joinDate:
+      typeof raw.joinDate === "string"
+        ? raw.joinDate
+        : typeof raw.createdAt === "string"
+          ? raw.createdAt
+          : null,
+    membershipPlan:
+      typeof raw.membershipPlan === "string" ? raw.membershipPlan : null,
+    totalCheckIns:
+      raw.totalCheckIns !== undefined ? Number(raw.totalCheckIns) : 0,
+    specialization:
+      typeof raw.specialization === "string" ? raw.specialization : null,
+    role: typeof raw.role === "string" ? raw.role : null,
+    shift: typeof raw.shift === "string" ? raw.shift : null,
+  };
 }
 
 export async function suspendGymOwnerApi(gymId: string): Promise<void> {

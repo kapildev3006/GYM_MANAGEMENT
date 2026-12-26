@@ -63,11 +63,78 @@ export interface SuperadminGymRow {
   ownerName: string;
   email: string;
   phone: string;
+  imageUrl?: string | null;
+  userStatus?: string;
   plan: string;
   status: string;
   activeMembers: number;
   revenue: string;
   registeredAt: string;
+}
+
+export interface GymMemberSummary {
+  id: string;
+  name: string;
+  plan: string;
+  date: string;
+  status: string;
+  imageUrl?: string | null;
+}
+
+export interface GymStaffSummary {
+  id: string;
+  name: string;
+  role: string;
+  email: string;
+  status: string;
+  imageUrl?: string | null;
+}
+
+export interface GymActivityItem {
+  id: string;
+  title: string;
+  date: string;
+  icon: "userPlus" | "creditCard" | "users" | string;
+}
+
+export interface SuperadminGymDetails {
+  id: string;
+  gymName: string;
+  location: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  imageUrl?: string | null;
+  userStatus: string;
+  plan: string;
+  status: string;
+  registeredAt: string;
+  stats: {
+    totalMembers: number;
+    monthlyRevenue: string;
+    growth: string;
+  };
+  members: GymMemberSummary[];
+  trainers: GymStaffSummary[];
+  staff: GymStaffSummary[];
+  recentActivity: GymActivityItem[];
+}
+
+export interface SuperadminPersonDetails {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  status: string;
+  imageUrl?: string | null;
+  documentUrl?: string | null;
+  joinDate?: string | null;
+  membershipPlan?: string | null;
+  totalCheckIns?: number;
+  specialization?: string | null;
+  role?: string | null;
+  shift?: string | null;
 }
 
 export interface SuperadminPlan {
