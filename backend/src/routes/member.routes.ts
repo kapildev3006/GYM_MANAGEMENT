@@ -1,5 +1,5 @@
 import express from 'express';
-import { getMembers, addMember, updateMember, deleteMember } from '../controllers/member.controller';
+import { getMembers, addMember, updateMember, deleteMember, suspendMember, reactivateMember } from '../controllers/member.controller';
 import { 
   getMembersWithMessages, 
   getGymOwnerMemberMessages, 
@@ -19,6 +19,9 @@ router.route('/')
 router.route('/:id')
   .put(updateMember)
   .delete(deleteMember);
+
+router.put('/:id/suspend', suspendMember);
+router.put('/:id/reactivate', reactivateMember);
 
 // Gym Owner Support Routes
 router.get('/support/users', getMembersWithMessages);

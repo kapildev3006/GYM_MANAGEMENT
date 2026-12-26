@@ -198,17 +198,11 @@ function GymOwnersContent() {
     }
 
     try {
-      if (willReactivate) {
-        await reactivateGymOwnerApi(gym.id);
-      } else {
-        await suspendGymOwnerApi(gym.id);
-      }
+      const result = willReactivate
+        ? await reactivateGymOwnerApi(gym.id)
+        : await suspendGymOwnerApi(gym.id);
       await loadGyms();
-      showToast(
-        willReactivate
-          ? `${gym.gymName} reactivated.`
-          : `${gym.gymName} suspended.`,
-      );
+      showToast(result.message);
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Failed to update gym status.",
@@ -473,7 +467,7 @@ function GymOwnersContent() {
                           gym.userStatus === "suspended" ? (
                             <>
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Reactivate Account</span>
+                              <span>Revoke Suspension</span>
                             </>
                           ) : (
                             <>
@@ -596,7 +590,7 @@ function GymOwnersContent() {
                     {isSuspended ? (
                       <>
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Reactivate</span>
+                        <span>Revoke</span>
                       </>
                     ) : (
                       <>

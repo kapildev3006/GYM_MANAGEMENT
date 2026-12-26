@@ -161,17 +161,31 @@ export const sendNotificationEmail = async (email: string, subject: string, mess
   });
 };
 
-export const sendSuspensionEmail = async (email: string, name: string, suspensionId: string) => {
+export const sendSuspensionEmail = async (
+  email: string,
+  name: string,
+  suspensionId: string,
+  gymName?: string,
+  reason?: string
+) => {
+  const gymText = gymName ? ` for ${gymName}` : '';
+  const gymHtml = gymName ? ` for <strong>${gymName}</strong>` : '';
+  const reasonLine = reason?.trim()
+    ? `<p><strong>Reason:</strong> ${reason.trim()}</p>`
+    : '';
+  const reasonText = reason?.trim() ? ` Reason: ${reason.trim()}.` : '';
+
   await sendEmail({
     from: '"Gym Management" <noreply@gymmanagement.com>',
     to: email,
-    subject: 'Action Required: Account Suspended',
-    text: `Hello ${name}, your account has been suspended. Please contact support using this Unique ID: ${suspensionId}`,
+    subject: 'Action Required: Gym Owner Account Suspended',
+    text: `Hello ${name}, your gym owner account${gymText} has been suspended.${reasonText} Please contact support using this Unique ID: ${suspensionId}`,
     html: `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
         <h2 style="color: #d32f2f;">Account Suspended</h2>
         <p>Hello ${name},</p>
-        <p>Your gym owner account has been suspended due to a violation of our terms of service or an unresolved issue.</p>
+        <p>Your gym owner account${gymHtml} has been suspended due to a violation of our terms of service or an unresolved issue.</p>
+        ${reasonLine}
         <p>To resolve this issue, please log into your account to access the Support portal, and provide the following Unique Suspension ID:</p>
         <div style="background-color: #f5f5f5; padding: 12px; font-family: monospace; font-size: 16px; margin: 16px 0; text-align: center; border: 1px dashed #ccc;">
           ${suspensionId}
@@ -182,17 +196,24 @@ export const sendSuspensionEmail = async (email: string, name: string, suspensio
   });
 };
 
-export const sendReactivationEmail = async (email: string, name: string) => {
+export const sendReactivationEmail = async (
+  email: string,
+  name: string,
+  gymName?: string
+) => {
+  const gymText = gymName ? ` (${gymName})` : '';
+  const gymHtml = gymName ? ` for <strong>${gymName}</strong>` : '';
+
   await sendEmail({
     from: '"Gym Management" <noreply@gymmanagement.com>',
     to: email,
-    subject: 'Your Account Has Been Reactivated!',
-    text: `Hello ${name}, good news! Your gym owner account has been reactivated. You can now log in normally.`,
+    subject: 'Suspension Revoked: Your Account Has Been Reactivated!',
+    text: `Hello ${name}, good news! Your suspension has been revoked and your gym owner account${gymText} has been reactivated. You can now log in normally.`,
     html: `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
         <h2 style="color: #4CAF50;">Account Reactivated</h2>
         <p>Hello ${name},</p>
-        <p>Good news! Your gym owner account has been successfully reactivated by the Superadmin team.</p>
+        <p>Good news! The suspension on your gym owner account${gymHtml} has been revoked by the Superadmin team.</p>
         <p>You can now log into your account and resume managing your gym operations.</p>
         <p>Thank you for your patience!</p>
       </div>
@@ -217,6 +238,55 @@ export const sendMemberWelcomeEmail = async (email: string, name: string, loginI
           <p style="margin: 10px 0 0 0;"><strong>Temporary Password:</strong> ${plainPassword}</p>
         </div>
         <p style="color: #d9534f; font-weight: bold;">For your security, please change your password immediately after your first login.</p>
+      </div>
+    `,
+  });
+};
+
+export const sendMemberSuspensionEmail = async (
+  email: string,
+  name: string,
+  gymName: string,
+  reason?: string
+) => {
+  const reasonLine = reason?.trim()
+    ? `<p><strong>Reason:</strong> ${reason.trim()}</p>`
+    : '';
+  const reasonText = reason?.trim() ? ` Reason: ${reason.trim()}.` : '';
+
+  await sendEmail({
+    from: '"Gym Management" <noreply@gymmanagement.com>',
+    to: email,
+    subject: `Membership Suspended — ${gymName}`,
+    text: `Hello ${name}, your gym membership account at ${gymName} has been suspended.${reasonText} Please contact ${gymName} for assistance.`,
+    html: `
+      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
+        <h2 style="color: #d32f2f;">Membership Account Suspended</h2>
+        <p>Hello ${name},</p>
+        <p>Your gym membership account at <strong>${gymName}</strong> has been suspended by the gym administrator.</p>
+        ${reasonLine}
+        <p>While suspended, your Member App access and gym check-ins are temporarily paused. Please contact <strong>${gymName}</strong> if you have any questions or need this resolved.</p>
+      </div>
+    `,
+  });
+};
+
+export const sendMemberReactivationEmail = async (
+  email: string,
+  name: string,
+  gymName: string
+) => {
+  await sendEmail({
+    from: '"Gym Management" <noreply@gymmanagement.com>',
+    to: email,
+    subject: `Membership Reactivated — ${gymName}`,
+    text: `Hello ${name}, good news! Your suspension at ${gymName} has been revoked and your gym membership account is active again.`,
+    html: `
+      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
+        <h2 style="color: #4CAF50;">Membership Reactivated</h2>
+        <p>Hello ${name},</p>
+        <p>Good news! The suspension on your gym membership account at <strong>${gymName}</strong> has been revoked.</p>
+        <p>Your account access and gym services are restored — you can now log in to the Member App as usual.</p>
       </div>
     `,
   });

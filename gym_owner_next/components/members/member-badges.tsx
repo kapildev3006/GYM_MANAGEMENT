@@ -76,9 +76,11 @@ export function StatusBadge({
   const classes =
     lower === "active"
       ? "border-green-500/30 bg-green-500/10 text-green-600 dark:text-green-400"
-      : lower === "expired"
-        ? "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
-        : "border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400";
+      : lower === "suspended"
+        ? "border-rose-600/40 bg-rose-600/15 text-rose-600 dark:text-rose-400"
+        : lower === "expired"
+          ? "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
+          : "border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400";
 
   return (
     <span

@@ -78,6 +78,13 @@ export const login = async (req: Request, res: Response) => {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
+    if (member.status === 'Suspended') {
+      return res.status(403).json({
+        message: 'Your gym membership account has been suspended. Please contact your gym.',
+        isSuspended: true,
+      });
+    }
+
     if (!member.password) {
        return res.status(401).json({ message: 'Password not set for this account. Contact your Gym Owner.' });
     }

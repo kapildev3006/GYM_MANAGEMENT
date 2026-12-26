@@ -67,6 +67,7 @@ function PaymentContent() {
         plan,
         billingCycle: billing,
         isTrialActive: false,
+        paymentMethod: selectedMethod === "upi" ? "UPI" : "Credit Card",
       });
       const confirmedPlan = String(updatedGym.subscriptionPlan ?? "").trim().toLowerCase();
       if (!confirmedPlan || confirmedPlan === "null" || confirmedPlan === "pending") {

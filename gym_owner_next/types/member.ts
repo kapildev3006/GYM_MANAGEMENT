@@ -1,4 +1,4 @@
-export type MemberStatus = "Active" | "Expiring Soon" | "Expired";
+export type MemberStatus = "Active" | "Expiring Soon" | "Expired" | "Suspended";
 
 export interface Member {
   id: string;

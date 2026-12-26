@@ -23,6 +23,14 @@ export const protectMember = async (req: MemberAuthRequest, res: Response, next:
         return;
       }
 
+      if (req.member.status === 'Suspended') {
+        res.status(403).json({
+          message: 'Your gym membership account has been suspended. Please contact your gym.',
+          isSuspended: true,
+        });
+        return;
+      }
+
       next();
     } catch (error) {
       console.error(error);

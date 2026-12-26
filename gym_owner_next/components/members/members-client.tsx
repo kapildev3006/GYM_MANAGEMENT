@@ -17,6 +17,8 @@ import {
   fetchMembers,
   fetchPlansOptions,
   fetchTrainersOptions,
+  reactivateMemberApi,
+  suspendMemberApi,
   updateMemberApi,
 } from "@/lib/api";
 import {
@@ -40,7 +42,7 @@ import {
 import { subscribeGymSocketEvent } from "@/lib/socket";
 import type { Member, PlanOption, TrainerOption } from "@/types/member";
 
-const STATUS_FILTERS = ["All", "Active", "Expiring Soon", "Expired"] as const;
+const STATUS_FILTERS = ["All", "Active", "Expiring Soon", "Expired", "Suspended"] as const;
 
 interface MembersClientProps {
   initialMode: "live" | "unauthenticated" | "error";
@@ -231,6 +233,46 @@ export function MembersClient({
     }
   };
 
+  const handleToggleMemberSuspension = async (member: Member) => {
+    const isCurrentlySuspended = member.status === "Suspended";
+    if (isPreviewMode) {
+      const nextStatus = isCurrentlySuspended ? "Active" : "Suspended";
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, status: nextStatus } : m)),
+      );
+      setSelectedMember((prev) =>
+        prev && prev.id === member.id ? { ...prev, status: nextStatus } : prev,
+      );
+      showToast(
+        isCurrentlySuspended
+          ? "Member suspension revoked (Preview Mode)"
+          : "Member suspended (Preview Mode)",
+        "success",
+      );
+      return;
+    }
+
+    try {
+      const result = isCurrentlySuspended
+        ? await reactivateMemberApi(member.id)
+        : await suspendMemberApi(member.id);
+      const updated = await fetchMembers();
+      setMembers(updated);
+      setSelectedMember((prev) =>
+        prev && prev.id === member.id ? result.member : prev,
+      );
+      showToast(result.message, "success");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : isCurrentlySuspended
+            ? "Failed to revoke member suspension"
+            : "Failed to suspend member";
+      showToast(msg, "error");
+    }
+  };
+
   const handleRetryLive = async () => {
     setLoading(true);
     setErrorMessage(null);
@@ -369,6 +411,7 @@ export function MembersClient({
                 onSelectMember={setSelectedMember}
                 onViewImage={setFullImageMember}
                 onEditMember={(m) => setFormModalState({ open: true, member: m })}
+                onToggleSuspension={handleToggleMemberSuspension}
                 onDeleteMember={handleDeleteMember}
               />
             </div>
@@ -381,6 +424,7 @@ export function MembersClient({
                   onSelectMember={setSelectedMember}
                   onViewImage={setFullImageMember}
                   onEditMember={(m) => setFormModalState({ open: true, member: m })}
+                  onToggleSuspension={handleToggleMemberSuspension}
                   onDeleteMember={handleDeleteMember}
                 />
               ) : (
@@ -390,6 +434,7 @@ export function MembersClient({
                   onSelectMember={setSelectedMember}
                   onViewImage={setFullImageMember}
                   onEditMember={(m) => setFormModalState({ open: true, member: m })}
+                  onToggleSuspension={handleToggleMemberSuspension}
                   onDeleteMember={handleDeleteMember}
                 />
               )}
@@ -460,6 +505,7 @@ export function MembersClient({
             setSelectedMember(null);
             setFormModalState({ open: true, member: target });
           }}
+          onToggleSuspension={handleToggleMemberSuspension}
           onViewImage={setFullImageMember}
         />
       )}

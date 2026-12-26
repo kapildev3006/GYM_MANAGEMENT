@@ -3,9 +3,11 @@
 import { useState } from "react";
 import {
   Activity,
+  Ban,
   Calendar,
   CalendarClock,
   CalendarDays,
+  CheckCircle2,
   CreditCard,
   Download,
   Edit3,
@@ -31,6 +33,7 @@ interface MemberDetailsModalProps {
   trainers: TrainerOption[];
   onClose: () => void;
   onEdit: () => void;
+  onToggleSuspension: (member: Member) => Promise<void> | void;
   onViewImage: (member: Member) => void;
 }
 
@@ -39,9 +42,22 @@ export function MemberDetailsModal({
   trainers,
   onClose,
   onEdit,
+  onToggleSuspension,
   onViewImage,
 }: MemberDetailsModalProps) {
   const [docLightboxOpen, setDocLightboxOpen] = useState(false);
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
+  const isSuspended = member.status === "Suspended";
+
+  const handleSuspensionAction = async () => {
+    if (suspensionBusy) return;
+    setSuspensionBusy(true);
+    try {
+      await onToggleSuspension(member);
+    } finally {
+      setSuspensionBusy(false);
+    }
+  };
 
   const trainerName = member.trainerId
     ? trainers.find((t) => t.id === member.trainerId)?.name || "Unknown"
@@ -103,6 +119,34 @@ export function MemberDetailsModal({
             <h3 className="mt-4 text-[22px] font-bold text-[var(--foreground)]">
               {member.name}
             </h3>
+            <div className="mt-3">
+              <button
+                type="button"
+                disabled={suspensionBusy}
+                onClick={() => void handleSuspensionAction()}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                  isSuspended
+                    ? "bg-emerald-600 text-white hover:opacity-90"
+                    : "border border-red-500 text-red-500 hover:bg-red-500/10"
+                }`}
+              >
+                {isSuspended ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {suspensionBusy ? "Updating..." : "Revoke Suspension"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Ban className="h-4 w-4" />
+                    <span>
+                      {suspensionBusy ? "Updating..." : "Suspend Account"}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Info Grid */}

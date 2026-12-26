@@ -168,6 +168,51 @@ export async function deleteMemberApi(id: string): Promise<void> {
   if (!res.ok) await throwApiError(res, `Failed to delete member (${res.status})`);
 }
 
+export async function suspendMemberApi(
+  id: string,
+  reason?: string,
+): Promise<{ member: Member; emailSent: boolean; message: string }> {
+  const res = await apiFetch(`/members/${encodeURIComponent(id)}/suspend`, {
+    method: "PUT",
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+  if (!res.ok) {
+    await throwApiError(res, `Failed to suspend member (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    member?: Record<string, unknown>;
+    emailSent?: boolean;
+    message?: string;
+  };
+  return {
+    member: mapMember(data.member ?? {}),
+    emailSent: Boolean(data.emailSent),
+    message: String(data.message ?? "Member account suspended."),
+  };
+}
+
+export async function reactivateMemberApi(
+  id: string,
+): Promise<{ member: Member; emailSent: boolean; message: string }> {
+  const res = await apiFetch(`/members/${encodeURIComponent(id)}/reactivate`, {
+    method: "PUT",
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) {
+    await throwApiError(res, `Failed to revoke suspension (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    member?: Record<string, unknown>;
+    emailSent?: boolean;
+    message?: string;
+  };
+  return {
+    member: mapMember(data.member ?? {}),
+    emailSent: Boolean(data.emailSent),
+    message: String(data.message ?? "Member suspension revoked."),
+  };
+}
+
 export async function fetchPlansOptions(): Promise<PlanOption[]> {
   const res = await apiFetch("/plans", { cache: "no-store" });
   if (!res.ok) return [];
@@ -1600,6 +1645,7 @@ export async function subscribePlanApi(params: {
   plan: string;
   isTrialActive?: boolean;
   billingCycle?: string;
+  paymentMethod?: string;
 }): Promise<Record<string, unknown>> {
   const res = await apiFetch("/gyms/subscribe", {
     method: "POST",

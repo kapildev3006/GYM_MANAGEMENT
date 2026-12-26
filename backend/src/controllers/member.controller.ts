@@ -1,16 +1,27 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import Member from '../models/Member.model';
 import Gym from '../models/Gym.model';
 import Trainer from '../models/Trainer.model';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { stripTenantFields } from '../utils/tenant';
 import bcrypt from 'bcryptjs';
-import { sendMemberWelcomeEmail } from '../utils/email';
+import {
+  sendMemberReactivationEmail,
+  sendMemberSuspensionEmail,
+  sendMemberWelcomeEmail,
+} from '../utils/email';
+import { getIO } from '../services/socket';
 
-// Helper to get gym ID for the current user
-const getGymId = async (userId: string) => {
+// Helper to get gym for the current owner
+const getGymForOwner = async (userId: string) => {
   const gym = await Gym.findOne({ ownerId: userId });
   if (!gym) throw new Error('Gym not found for this user');
+  return gym;
+};
+
+const getGymId = async (userId: string) => {
+  const gym = await getGymForOwner(userId);
   return gym._id;
 };
 
@@ -97,7 +108,8 @@ export const addMember = async (req: AuthRequest, res: Response): Promise<void> 
 // @access  Private
 export const updateMember = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const gymId = await getGymId(req.user._id);
+    const gym = await getGymForOwner(req.user._id);
+    const gymId = gym._id;
     const member = await Member.findOne({ _id: req.params.id as string, gymId });
 
     if (!member) {
@@ -108,6 +120,7 @@ export const updateMember = async (req: AuthRequest, res: Response): Promise<voi
     const sanitizedBody = stripTenantFields(req.body);
     delete (sanitizedBody as any).password;
 
+    const oldStatus = member.status;
     const oldTrainerId = member.trainerId?.toString();
     const hasTrainerUpdate = Object.prototype.hasOwnProperty.call(req.body, 'trainerId');
     const newTrainerId = hasTrainerUpdate ? req.body.trainerId : oldTrainerId;
@@ -135,7 +148,125 @@ export const updateMember = async (req: AuthRequest, res: Response): Promise<voi
       }
     }
 
+    const nextStatus = updatedMember?.status;
+    if (updatedMember?.email && oldStatus !== nextStatus) {
+      if (nextStatus === 'Suspended') {
+        sendMemberSuspensionEmail(updatedMember.email, updatedMember.name, gym.name).catch((err) =>
+          console.error('Failed to send member suspension email:', err)
+        );
+      } else if (oldStatus === 'Suspended' && nextStatus && nextStatus !== 'Suspended') {
+        sendMemberReactivationEmail(updatedMember.email, updatedMember.name, gym.name).catch((err) =>
+          console.error('Failed to send member reactivation email:', err)
+        );
+      }
+    }
+
     res.json(updatedMember);
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Suspend a member account and notify member via email
+// @route   PUT /api/members/:id/suspend
+// @access  Private
+export const suspendMember = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const memberId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      res.status(400).json({ message: 'Invalid Member ID' });
+      return;
+    }
+
+    const gym = await getGymForOwner(req.user._id);
+    const member = await Member.findOne({ _id: memberId, gymId: gym._id });
+
+    if (!member) {
+      res.status(404).json({ message: 'Member not found' });
+      return;
+    }
+
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+    member.status = 'Suspended';
+    await member.save();
+
+    let emailSent = false;
+    if (member.email) {
+      try {
+        await sendMemberSuspensionEmail(member.email, member.name, gym.name, reason);
+        emailSent = true;
+      } catch (emailErr) {
+        console.error('Failed to send member suspension email:', emailErr);
+      }
+    }
+
+    try {
+      const io = getIO();
+      io.to(gym._id.toString()).emit('member_updated', { memberId: member._id, status: member.status });
+    } catch (socketErr) {
+      console.error('Socket emit error on suspendMember:', socketErr);
+    }
+
+    res.status(200).json({
+      message: emailSent
+        ? 'Member account suspended and email notification sent.'
+        : 'Member account suspended.',
+      emailSent,
+      member,
+    });
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Revoke suspension / reactivate a member account and notify member via email
+// @route   PUT /api/members/:id/reactivate
+// @access  Private
+export const reactivateMember = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const memberId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      res.status(400).json({ message: 'Invalid Member ID' });
+      return;
+    }
+
+    const gym = await getGymForOwner(req.user._id);
+    const member = await Member.findOne({ _id: memberId, gymId: gym._id });
+
+    if (!member) {
+      res.status(404).json({ message: 'Member not found' });
+      return;
+    }
+
+    const now = new Date();
+    const expiry = member.expiryDate ? new Date(member.expiryDate) : null;
+    member.status = expiry && !Number.isNaN(expiry.getTime()) && expiry < now ? 'Expired' : 'Active';
+    await member.save();
+
+    let emailSent = false;
+    if (member.email) {
+      try {
+        await sendMemberReactivationEmail(member.email, member.name, gym.name);
+        emailSent = true;
+      } catch (emailErr) {
+        console.error('Failed to send member reactivation email:', emailErr);
+      }
+    }
+
+    try {
+      const io = getIO();
+      io.to(gym._id.toString()).emit('member_updated', { memberId: member._id, status: member.status });
+    } catch (socketErr) {
+      console.error('Socket emit error on reactivateMember:', socketErr);
+    }
+
+    res.status(200).json({
+      message: emailSent
+        ? 'Member suspension revoked and email notification sent.'
+        : 'Member suspension revoked.',
+      emailSent,
+      member,
+    });
   } catch (error: any) {
     res.status(500).json({ message: error.message });
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Edit2, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, Edit2, Trash2 } from "lucide-react";
 import { StickyTableHeader } from "@/components/layout/sticky-page-header";
 import { RowActionMenu } from "@/components/ui/row-action-menu";
 import {
@@ -17,6 +17,7 @@ interface MemberViewProps {
   onSelectMember: (member: Member) => void;
   onViewImage: (member: Member) => void;
   onEditMember: (member: Member) => void;
+  onToggleSuspension: (member: Member) => void;
   onDeleteMember: (id: string) => void;
 }
 
@@ -26,6 +27,7 @@ export function MemberListTable({
   onSelectMember,
   onViewImage,
   onEditMember,
+  onToggleSuspension,
   onDeleteMember,
 }: MemberViewProps) {
   return (
@@ -101,9 +103,18 @@ export function MemberListTable({
               <div className="flex w-10 shrink-0 justify-end">
                 <RowActionMenu
                   ariaLabel={`Actions for ${member.name}`}
-                  widthClass="w-32"
+                  widthClass="w-44"
                   actions={[
                     { label: "Edit", onClick: () => onEditMember(member) },
+                    {
+                      label:
+                        member.status === "Suspended"
+                          ? "Revoke Suspension"
+                          : "Suspend Account",
+                      icon:
+                        member.status === "Suspended" ? CheckCircle2 : Ban,
+                      onClick: () => onToggleSuspension(member),
+                    },
                     {
                       label: "Delete",
                       destructive: true,
@@ -126,6 +137,7 @@ export function MemberCardGrid({
   onSelectMember,
   onViewImage,
   onEditMember,
+  onToggleSuspension,
   onDeleteMember,
 }: MemberViewProps) {
   return (
@@ -213,6 +225,26 @@ export function MemberCardGrid({
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-800/10 text-slate-800 hover:bg-slate-800/20 dark:bg-[#CFFF50]/10 dark:text-[#CFFF50] dark:hover:bg-[#CFFF50]/20"
                 >
                   <Edit2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  title={
+                    member.status === "Suspended"
+                      ? "Revoke Suspension"
+                      : "Suspend Account"
+                  }
+                  onClick={() => onToggleSuspension(member)}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full ${
+                    member.status === "Suspended"
+                      ? "bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+                      : "bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+                  }`}
+                >
+                  {member.status === "Suspended" ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : (
+                    <Ban className="h-4 w-4" />
+                  )}
                 </button>
                 <button
                   type="button"

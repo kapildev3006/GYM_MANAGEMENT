@@ -506,20 +506,33 @@ export async function fetchPersonDetails(
   };
 }
 
-export async function suspendGymOwnerApi(gymId: string): Promise<void> {
+export async function suspendGymOwnerApi(
+  gymId: string,
+  reason?: string,
+): Promise<{ emailSent: boolean; message: string }> {
   const res = await apiFetch(
     `/superadmin/gyms/${encodeURIComponent(gymId)}/suspend`,
     {
       method: "PUT",
-      body: JSON.stringify({}),
+      body: JSON.stringify(reason ? { reason } : {}),
     },
   );
   if (!res.ok) {
     await throwApiError(res, `Failed to suspend gym (${res.status})`);
   }
+  const data = (await res.json().catch(() => ({}))) as {
+    emailSent?: boolean;
+    message?: string;
+  };
+  return {
+    emailSent: Boolean(data.emailSent),
+    message: data.message || "Gym owner account suspended.",
+  };
 }
 
-export async function reactivateGymOwnerApi(gymId: string): Promise<void> {
+export async function reactivateGymOwnerApi(
+  gymId: string,
+): Promise<{ emailSent: boolean; message: string }> {
   const res = await apiFetch(
     `/superadmin/gyms/${encodeURIComponent(gymId)}/reactivate`,
     {
@@ -528,8 +541,16 @@ export async function reactivateGymOwnerApi(gymId: string): Promise<void> {
     },
   );
   if (!res.ok) {
-    await throwApiError(res, `Failed to reactivate gym (${res.status})`);
+    await throwApiError(res, `Failed to revoke suspension (${res.status})`);
   }
+  const data = (await res.json().catch(() => ({}))) as {
+    emailSent?: boolean;
+    message?: string;
+  };
+  return {
+    emailSent: Boolean(data.emailSent),
+    message: data.message || "Gym owner suspension revoked.",
+  };
 }
 
 export async function fetchSuperadminFinance(): Promise<SuperadminFinanceData> {
@@ -550,10 +571,16 @@ export async function fetchSuperadminFinance(): Promise<SuperadminFinanceData> {
       return {
         id: String(p.id ?? p._id ?? ""),
         gymName: String(p.gymName ?? "Unknown Gym"),
+        ownerName:
+          typeof p.ownerName === "string" && p.ownerName
+            ? p.ownerName
+            : undefined,
         plan: String(p.plan ?? "Basic"),
         amount: Number(p.amount ?? 0),
         date: String(p.date ?? ""),
         status: String(p.status ?? "Completed"),
+        paymentMethod:
+          typeof p.paymentMethod === "string" ? p.paymentMethod : undefined,
       };
     }),
     invoices: rawInvoices.map((item) => {
@@ -562,6 +589,9 @@ export async function fetchSuperadminFinance(): Promise<SuperadminFinanceData> {
         id: String(inv.id ?? inv._id ?? ""),
         gymName: String(inv.gymName ?? "Unknown Gym"),
         ownerName: String(inv.ownerName ?? "Gym Owner"),
+        ownerEmail:
+          typeof inv.ownerEmail === "string" ? inv.ownerEmail : undefined,
+        plan: typeof inv.plan === "string" ? inv.plan : undefined,
         amount: Number(inv.amount ?? 0),
         issueDate: String(inv.issueDate ?? ""),
         dueDate: String(inv.dueDate ?? ""),

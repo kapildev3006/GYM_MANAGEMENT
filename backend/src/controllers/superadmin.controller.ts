@@ -8,7 +8,7 @@ import Member from '../models/Member.model';
 import Trainer from '../models/Trainer.model';
 import Staff from '../models/Staff.model';
 import SuspensionMessage from '../models/SuspensionMessage.model';
-import Payment from '../models/Payment.model';
+import SubscriptionPayment from '../models/SubscriptionPayment.model';
 import Broadcast from '../models/Broadcast.model';
 import Notification from '../models/Notification.model';
 import { sendSuspensionEmail, sendReactivationEmail } from '../utils/email';
@@ -48,6 +48,83 @@ function resolveGymStatus(
     return 'Active';
   }
   return 'Pending';
+}
+
+interface PlatformSubscriptionFee {
+  shortId: string;
+  gymId: string;
+  gymName: string;
+  ownerName: string;
+  ownerEmail: string;
+  plan: string;
+  billingCycle: string;
+  amount: number;
+  paymentMethod: string;
+  status: string;
+  date: Date;
+}
+
+async function fetchPlatformSubscriptionFees(preloadedGyms?: any[]): Promise<PlatformSubscriptionFee[]> {
+  const [subPayments, gyms] = await Promise.all([
+    SubscriptionPayment.find()
+      .sort({ date: -1 })
+      .populate('gymId', 'name subscriptionPlan')
+      .populate('ownerId', 'name email status')
+      .lean(),
+    preloadedGyms
+      ? Promise.resolve(preloadedGyms)
+      : Gym.find()
+          .sort({ updatedAt: -1 })
+          .populate('ownerId', 'name email status')
+          .lean(),
+  ]);
+
+  const recordedGymIds = new Set<string>();
+  const rows: PlatformSubscriptionFee[] = subPayments.map((sp: any) => {
+    const gymId = (sp.gymId as any)?._id?.toString() || String(sp.gymId || '');
+    if (gymId) recordedGymIds.add(gymId);
+    const owner = sp.ownerId as any;
+    const planLabel = formatPlanLabel(sp.plan || (sp.gymId as any)?.subscriptionPlan, false);
+    return {
+      shortId: `PAY-${sp._id.toString().slice(-6).toUpperCase()}`,
+      gymId,
+      gymName: (sp.gymId as any)?.name || 'Unknown Gym',
+      ownerName: owner?.name || 'Gym Owner',
+      ownerEmail: owner?.email || '',
+      plan: planLabel,
+      billingCycle: sp.billingCycle || 'monthly',
+      amount: Number(sp.amount || 0),
+      paymentMethod: sp.paymentMethod || 'Credit Card',
+      status: sp.status || 'Completed',
+      date: new Date(sp.date || sp.createdAt || Date.now()),
+    };
+  });
+
+  // Backfill active paid gyms created/upgraded before SubscriptionPayment logging existed
+  gyms.forEach((g: any) => {
+    const gymId = g._id?.toString() || '';
+    if (!gymId || recordedGymIds.has(gymId)) return;
+    const amount = resolvePlanPrice(g.subscriptionPlan, g.trialActive);
+    if (amount <= 0) return;
+
+    const owner = g.ownerId as any;
+    rows.push({
+      shortId: `PAY-${gymId.slice(-6).toUpperCase()}`,
+      gymId,
+      gymName: g.name || 'Unknown Gym',
+      ownerName: owner?.name || 'Gym Owner',
+      ownerEmail: owner?.email || '',
+      plan: formatPlanLabel(g.subscriptionPlan, g.trialActive),
+      billingCycle: 'monthly',
+      amount,
+      paymentMethod: 'Credit Card',
+      status: 'Completed',
+      date: new Date(g.updatedAt || g.createdAt || Date.now()),
+    });
+  });
+
+  rows.sort((a, b) => b.date.getTime() - a.date.getTime());
+  return rows;
 }
 
 // Utility to check superadmin role
@@ -95,45 +172,54 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
       };
     });
 
-    // Fetch recent payments for invoices list
-    const recentPayments = await Payment.find().sort({ date: -1 }).limit(5).populate('gymId', 'name').lean();
-    const recentInvoices = recentPayments.map((p: any) => ({
-      id: p._id.toString().substring(0, 8).toUpperCase(),
-      gymName: p.gymId?.name || 'Unknown Gym',
-      ownerName: 'Gym Owner', // simplified
+    // Fetch gym-owner subscription payments (recent invoices + MRR + activity feed)
+    const allGymsWithOwners = await Gym.find().sort({ updatedAt: -1 }).populate('ownerId', 'name email status').lean();
+    const platformPayments = await fetchPlatformSubscriptionFees(allGymsWithOwners);
+
+    const recentInvoices = platformPayments.slice(0, 5).map((p) => ({
+      id: p.shortId,
+      gymName: p.gymName,
+      ownerName: p.ownerName,
       amount: p.amount,
       status: p.status,
     }));
 
-    // Generate Activity Feed from recent gyms and payments
-    const activities = [];
+    // Generate Activity Feed strictly from gym owner signups and subscription plan purchases
+    const activities: Array<{
+      title: string;
+      desc: string;
+      time: Date;
+      type: string;
+      gymId: string | null;
+    }> = [];
+
     for (const g of recentGymDocs) {
       activities.push({
         title: 'New gym added',
         desc: `${(g.ownerId as any)?.name || g.name} registered a gym`,
         time: g.createdAt,
         type: 'gym',
-        gymId: g._id.toString()
+        gymId: g._id.toString(),
       });
     }
-    for (const p of recentPayments) {
+    for (const p of platformPayments.slice(0, 10)) {
       activities.push({
-        title: 'Payment received',
-        desc: `$${p.amount} from ${(p.gymId as any)?.name || 'Unknown'}`,
+        title: 'Plan purchased',
+        desc: `${p.ownerName} (${p.gymName}) purchased ${p.plan} ($${p.amount})`,
         time: p.date,
         type: 'payment',
-        gymId: (p.gymId as any)?._id?.toString() || null
+        gymId: p.gymId || null,
       });
     }
     
     // Sort descending and format time
     activities.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
     const formattedActivities = activities.slice(0, 5).map(a => {
-      const diffMs = Date.now() - new Date(a.time).getTime();
+      const diffMs = Math.max(0, Date.now() - new Date(a.time).getTime());
       const diffMins = Math.floor(diffMs / 60000);
       const diffHrs = Math.floor(diffMins / 60);
       const diffDays = Math.floor(diffHrs / 24);
-      let timeStr = `${diffMins}m ago`;
+      let timeStr = diffMins <= 0 ? 'Just now' : `${diffMins}m ago`;
       if (diffDays > 0) timeStr = `${diffDays}d ago`;
       else if (diffHrs > 0) timeStr = `${diffHrs}h ago`;
       
@@ -146,9 +232,11 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
       };
     });
 
-    // Since we don't track platform subscriptions as payments yet, we estimate MRR from active gyms
-    // We assume an average MRR of $149/gym for demo purposes if there are no real subscription records
-    const mrr = activeGyms * 149;
+    // Calculate monthly recurring revenue from active paid gyms
+    const mrr = allGymsWithOwners.reduce(
+      (sum, g: any) => sum + resolvePlanPrice(g.subscriptionPlan, g.trialActive),
+      0
+    );
 
     // Calculate plan distribution and signups
     const gymDocs = await Gym.find({}, 'subscriptionPlan createdAt').lean();
@@ -212,18 +300,18 @@ export const getAllGyms = async (req: AuthRequest, res: Response): Promise<void>
   try {
     if (!checkSuperadmin(req, res)) return;
 
-    const [gyms, revenueAgg] = await Promise.all([
+    const [gyms, subRevenueAgg] = await Promise.all([
       Gym.find()
         .sort({ createdAt: -1 })
         .populate('ownerId', 'name email phone createdAt status profileImage'),
-      Payment.aggregate([
+      SubscriptionPayment.aggregate([
         { $match: { status: { $in: ['Completed', 'Success', 'Paid'] } } },
         { $group: { _id: '$gymId', total: { $sum: '$amount' } } },
       ]),
     ]);
 
     const revenueMap = new Map<string, number>(
-      revenueAgg.map((row: any) => [String(row._id), Number(row.total || 0)])
+      subRevenueAgg.map((row: any) => [String(row._id), Number(row.total || 0)])
     );
 
     const formattedGyms = await Promise.all(gyms.map(async (gym: any) => {
@@ -234,7 +322,8 @@ export const getAllGyms = async (req: AuthRequest, res: Response): Promise<void>
         status: 'Active' 
       });
 
-      const totalRevenue = revenueMap.get(gym._id.toString()) || 0;
+      const recordedRev = revenueMap.get(gym._id.toString()) || 0;
+      const totalRevenue = recordedRev > 0 ? recordedRev : resolvePlanPrice(gym.subscriptionPlan, gym.trialActive);
 
       return {
         id: gym._id,
@@ -367,14 +456,18 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
     
     // Fetch related data
     const objectId = new mongoose.Types.ObjectId(id as string);
-    const members = await Member.find({ gymId: objectId }).select('name membershipPlan status joinDate expiryDate email createdAt imageUrl').lean();
-    const trainers = await Trainer.find({ gymId: objectId }).select('name specialization email status createdAt imageUrl').lean();
-    const staff = await Staff.find({ gymId: objectId }).select('name role email status createdAt imageUrl').lean();
-    const payments = await Payment.find({ gymId: objectId }).sort({ date: -1 }).lean();
+    const [members, trainers, staff, subPayments] = await Promise.all([
+      Member.find({ gymId: objectId }).select('name membershipPlan status joinDate expiryDate email createdAt imageUrl').lean(),
+      Trainer.find({ gymId: objectId }).select('name specialization email status createdAt imageUrl').lean(),
+      Staff.find({ gymId: objectId }).select('name role email status createdAt imageUrl').lean(),
+      SubscriptionPayment.find({ gymId: objectId }).sort({ date: -1 }).lean(),
+    ]);
 
-    const completedRevenue = payments
+    const recordedRevenue = subPayments
       .filter((p: any) => ['Completed', 'Success', 'Paid'].includes(p.status))
       .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
+    const completedRevenue =
+      recordedRevenue > 0 ? recordedRevenue : resolvePlanPrice(gym.subscriptionPlan, gym.trialActive);
 
     // Aggregate recent activity
     const recentActivity = [];
@@ -387,15 +480,27 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
       icon: 'userPlus'
     });
 
-    // Add recent payments
-    payments.slice(0, 5).forEach((p: any) => {
-      recentActivity.push({
-        id: `payment_${p._id}`,
-        title: `Payment of $${p.amount} received`,
-        date: p.date || p.createdAt,
-        icon: 'creditCard'
+    // Add subscription payments (or fallback from current paid plan)
+    if (subPayments.length > 0) {
+      subPayments.slice(0, 5).forEach((p: any) => {
+        recentActivity.push({
+          id: `sub_${p._id}`,
+          title: `Purchased ${p.plan} plan ($${p.amount})`,
+          date: p.date || p.createdAt,
+          icon: 'creditCard'
+        });
       });
-    });
+    } else {
+      const planPrice = resolvePlanPrice(gym.subscriptionPlan, gym.trialActive);
+      if (planPrice > 0) {
+        recentActivity.push({
+          id: `sub_active_${gym._id}`,
+          title: `Active ${formatPlanLabel(gym.subscriptionPlan, gym.trialActive)} plan ($${planPrice})`,
+          date: gym.updatedAt || gym.createdAt,
+          icon: 'creditCard'
+        });
+      }
+    }
 
     // Add recent members (last 5)
     const recentMembers = [...members].sort((a: any, b: any) => 
@@ -467,35 +572,126 @@ export const getGymDetails = async (req: AuthRequest, res: Response): Promise<vo
   }
 };
 
+function resolvePlanPrice(rawPlan?: string | null, trialActive?: boolean): number {
+  const normalized = (rawPlan || '').trim().toLowerCase();
+  if (trialActive || !normalized || normalized === 'trial' || normalized === 'free trial') {
+    return 0;
+  }
+  if (normalized.includes('enterprise')) return 199;
+  if (normalized.includes('pro')) return 99;
+  if (normalized.includes('elite')) return 149;
+  return 49;
+}
+
 export const getFinanceStats = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!checkSuperadmin(req, res)) return;
 
-    const payments = await Payment.find().sort({ date: -1 }).limit(100).populate('gymId', 'name').lean();
-    
-    const formattedPayments = payments.map((p: any) => ({
-      id: p._id.toString().substring(0, 8).toUpperCase(),
-      gymName: p.gymId?.name || 'Unknown Gym',
-      plan: p.description || 'Basic',
+    const formatDate = (value: Date | string) =>
+      new Date(value).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+
+    const gyms = await Gym.find()
+      .sort({ updatedAt: -1 })
+      .populate('ownerId', 'name email status')
+      .lean();
+    const platformPayments = await fetchPlatformSubscriptionFees(gyms);
+
+    const recentPayments = platformPayments.map((p) => ({
+      id: p.shortId,
+      gymName: p.gymName,
+      ownerName: p.ownerName,
+      plan: p.plan,
       amount: p.amount,
-      date: new Date(p.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      date: formatDate(p.date),
       status: p.status,
       paymentMethod: p.paymentMethod,
-      type: 'Subscription',
     }));
 
-    res.status(200).json({
-      recentPayments: formattedPayments,
-      transactions: formattedPayments,
-      invoices: formattedPayments.map(p => ({
-        id: p.id,
+    const now = Date.now();
+    const invoices = gyms.map((g: any) => {
+      const owner = g.ownerId as any;
+      const issueRaw = new Date(g.updatedAt || g.createdAt || now);
+      const dueRaw = g.subscriptionExpiryDate
+        ? new Date(g.subscriptionExpiryDate)
+        : new Date(issueRaw.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const planLabel = formatPlanLabel(g.subscriptionPlan, g.trialActive);
+      const amount = resolvePlanPrice(g.subscriptionPlan, g.trialActive);
+
+      let invoiceStatus = 'Paid';
+      if (owner?.status === 'suspended' || (g.subscriptionExpiryDate && dueRaw.getTime() < now && !g.trialActive)) {
+        invoiceStatus = 'Overdue';
+      } else if (g.trialActive || !g.subscriptionPlan || g.subscriptionPlan.toLowerCase() === 'trial') {
+        invoiceStatus = 'Pending';
+      }
+
+      return {
+        id: `INV-${g._id.toString().slice(-6).toUpperCase()}`,
+        gymName: g.name,
+        ownerName: owner?.name || 'Gym Owner',
+        ownerEmail: owner?.email || '',
+        plan: planLabel,
+        amount,
+        issueDate: formatDate(issueRaw),
+        dueDate: formatDate(dueRaw),
+        status: invoiceStatus,
+      };
+    });
+
+    const ledgerItems: Array<{
+      sortTime: number;
+      id: string;
+      gymName: string;
+      amount: number;
+      date: string;
+      paymentMethod: string;
+      type: string;
+      status: string;
+    }> = [];
+
+    platformPayments.forEach((p) => {
+      const trxStatus =
+        p.status === 'Completed' || p.status === 'Paid' || p.status === 'Success'
+          ? 'Success'
+          : p.status === 'Pending'
+            ? 'Pending'
+            : 'Failed';
+      ledgerItems.push({
+        sortTime: p.date.getTime(),
+        id: p.shortId.replace(/^PAY-/, 'SUB-'),
         gymName: p.gymName,
-        ownerName: 'Gym Owner',
         amount: p.amount,
-        issueDate: p.date,
-        dueDate: p.date,
-        status: p.status
-      }))
+        date: formatDate(p.date),
+        paymentMethod: p.paymentMethod,
+        type: p.status === 'Refunded' ? 'Refund' : 'Subscription',
+        status: trxStatus,
+      });
+    });
+
+    gyms.forEach((g: any) => {
+      if (!g.trialActive) return;
+      const rawDate = new Date(g.updatedAt || g.createdAt || now);
+      ledgerItems.push({
+        sortTime: rawDate.getTime(),
+        id: `TRL-${g._id.toString().slice(-6).toUpperCase()}`,
+        gymName: g.name,
+        amount: 0,
+        date: formatDate(rawDate),
+        paymentMethod: 'Free Trial',
+        type: 'Trial Activation',
+        status: 'Success',
+      });
+    });
+
+    ledgerItems.sort((a, b) => b.sortTime - a.sortTime);
+
+    res.status(200).json({
+      recentPayments,
+      invoices,
+      transactions: ledgerItems.slice(0, 100).map(({ sortTime: _ignore, ...rest }) => rest),
     });
   } catch (error: any) {
     console.error('Superadmin Get Finance Stats Error:', error);
@@ -565,16 +761,21 @@ export const suspendGymOwner = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
     user.status = 'suspended';
     if (!user.suspensionId) {
       user.suspensionId = 'SUSP-' + Math.random().toString(36).substring(2, 8).toUpperCase();
     }
     await user.save();
 
-    try {
-      await sendSuspensionEmail(user.email, user.name, user.suspensionId);
-    } catch (emailErr) {
-      console.error('Suspension email send error (non-fatal):', emailErr);
+    let emailSent = false;
+    if (user.email) {
+      try {
+        await sendSuspensionEmail(user.email, user.name, user.suspensionId, gym.name, reason);
+        emailSent = true;
+      } catch (emailErr) {
+        console.error('Suspension email send error (non-fatal):', emailErr);
+      }
     }
 
     try {
@@ -593,7 +794,13 @@ export const suspendGymOwner = async (req: AuthRequest, res: Response): Promise<
       console.error('Suspension realtime notification error (non-fatal):', notifyErr);
     }
 
-    res.status(200).json({ message: 'Account suspended successfully', suspensionId: user.suspensionId });
+    res.status(200).json({
+      message: emailSent
+        ? 'Gym owner account suspended and email notification sent.'
+        : 'Gym owner account suspended.',
+      emailSent,
+      suspensionId: user.suspensionId,
+    });
   } catch (error: any) {
     console.error('Suspend Gym Owner Error:', error);
     res.status(500).json({ message: error.message });
@@ -730,10 +937,14 @@ export const reactivateGymOwner = async (req: AuthRequest, res: Response): Promi
     user.status = 'active';
     await user.save();
 
-    try {
-      await sendReactivationEmail(user.email, user.name);
-    } catch (emailErr) {
-      console.error('Reactivation email send error (non-fatal):', emailErr);
+    let emailSent = false;
+    if (user.email) {
+      try {
+        await sendReactivationEmail(user.email, user.name, gym.name);
+        emailSent = true;
+      } catch (emailErr) {
+        console.error('Reactivation email send error (non-fatal):', emailErr);
+      }
     }
 
     try {
@@ -756,7 +967,12 @@ export const reactivateGymOwner = async (req: AuthRequest, res: Response): Promi
       console.error('Reactivation realtime notification error (non-fatal):', notifyErr);
     }
 
-    res.status(200).json({ message: 'Account reactivated successfully' });
+    res.status(200).json({
+      message: emailSent
+        ? 'Gym owner suspension revoked and email notification sent.'
+        : 'Gym owner suspension revoked.',
+      emailSent,
+    });
   } catch (error: any) {
     console.error('Reactivate Gym Owner Error:', error);
     res.status(500).json({ message: error.message });
@@ -793,11 +1009,16 @@ export const getReportData = async (req: AuthRequest, res: Response) => {
     let reportData: any[] = [];
 
     if (type === 'Financial Summary' || type === 'Payouts & Settlements') {
-      const payments = await Payment.find({ date: dateFilter }).populate('gymId', 'name').sort({ date: -1 }).lean();
-      
-      reportData = payments.map(p => ({
-        Date: new Date(p.date).toLocaleDateString(),
-        Gym: (p.gymId as any)?.name || 'Unknown',
+      const platformPayments = await fetchPlatformSubscriptionFees();
+      const filtered = platformPayments.filter(
+        (p) => p.date >= startDate && p.date <= endDate
+      );
+
+      reportData = filtered.map(p => ({
+        Date: p.date.toLocaleDateString(),
+        Gym: p.gymName,
+        Owner: p.ownerName,
+        Plan: p.plan,
         Amount: p.amount,
         Method: p.paymentMethod,
         Status: p.status,

@@ -154,16 +154,20 @@ export interface SuperadminPlan {
 export interface FinancePaymentRow {
   id: string;
   gymName: string;
+  ownerName?: string;
   plan: string;
   amount: number;
   date: string;
   status: string;
+  paymentMethod?: string;
 }
 
 export interface FinanceInvoiceRow {
   id: string;
   gymName: string;
   ownerName: string;
+  ownerEmail?: string;
+  plan?: string;
   amount: number;
   issueDate: string;
   dueDate: string;

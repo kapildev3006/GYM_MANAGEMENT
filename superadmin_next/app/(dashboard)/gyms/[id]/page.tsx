@@ -187,13 +187,10 @@ function GymDetailsContent() {
     }
 
     try {
-      if (isSuspended) {
-        await reactivateGymOwnerApi(gym.id);
-        showToast(`${gym.gymName} reactivated successfully.`);
-      } else {
-        await suspendGymOwnerApi(gym.id);
-        showToast(`${gym.gymName} suspended successfully.`);
-      }
+      const result = isSuspended
+        ? await reactivateGymOwnerApi(gym.id)
+        : await suspendGymOwnerApi(gym.id);
+      showToast(result.message);
       await loadGym();
     } catch (err) {
       showToast(
@@ -385,7 +382,7 @@ function GymDetailsContent() {
               >
                 <CheckCircle2 className="h-4 w-4" />
                 <span>
-                  {actionBusy ? "Updating..." : "Reactivate Account"}
+                  {actionBusy ? "Updating..." : "Revoke Suspension"}
                 </span>
               </button>
             ) : (

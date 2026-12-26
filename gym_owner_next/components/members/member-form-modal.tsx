@@ -308,6 +308,7 @@ export function MemberFormModal({
                   <option value="Active">Active</option>
                   <option value="Expiring Soon">Expiring Soon</option>
                   <option value="Expired">Expired</option>
+                  <option value="Suspended">Suspended</option>
                 </select>
               </FieldWrapper>
             </div>
